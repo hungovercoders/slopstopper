@@ -139,6 +139,23 @@ def _ignored(path: str, ignore_paths: list[str]) -> bool:
     return any(fnmatch.fnmatchcase(path, glob) for glob in ignore_paths)
 
 
+def _under_test(base: str, path: str) -> str:
+    """The URL of a site path on the address under test.
+
+    `path` is absolute on its host, the way a `<loc>` or a crawled page
+    carries it. A base with a sub-path (a GitHub Pages project site,
+    `https://org.github.io/project`) is where that path's own leading
+    `/project` already points, so the prefix is taken off before the
+    join; kept, it would be requested as `/project/project/…`. A path
+    outside the sub-path is joined as it is: that is a build made for
+    the host root and served under the base.
+    """
+    prefix = urllib.parse.urlparse(base).path.rstrip("/")
+    if prefix and (path == prefix or path.startswith(prefix + "/")):
+        path = path[len(prefix):]
+    return urllib.parse.urljoin(base.rstrip("/") + "/", path.lstrip("/"))
+
+
 def _rebase(base: str, loc: str) -> str:
     """Rebase a sitemap/llms `<loc>` onto the test origin.
 
@@ -146,7 +163,7 @@ def _rebase(base: str, loc: str) -> str:
     build, so audit them against the origin under test. Never HEAD prod
     from a localhost run.
     """
-    return urllib.parse.urljoin(base.rstrip("/") + "/", urllib.parse.urlparse(loc).path.lstrip("/"))
+    return _under_test(base, urllib.parse.urlparse(loc).path)
 
 
 # ── crawl ────────────────────────────────────────────────────────
@@ -358,7 +375,7 @@ def _diff_extra(
     dead: list[dict] = []
     orphans: list[str] = []
     for path in sorted(extra):
-        ok, detail = _head_ok(urllib.parse.urljoin(base.rstrip("/") + "/", path.lstrip("/")))
+        ok, detail = _head_ok(_under_test(base, path))
         if not ok:
             dead.append({"path": path, "detail": detail})
             issues.append(f"Stale sitemap entry (unreachable {detail}): {path}")

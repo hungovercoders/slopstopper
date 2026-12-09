@@ -176,7 +176,8 @@ count; a `<time datetime="…">` is kept as a date. A `headers.source`
 that is set but does not exist skips the third-party rule with a note,
 and a built-HTML (`meta`) source missing in CI, an unknown
 `headers.format` or a file the adapter cannot parse is exit 2, the same
-rules the CSP exceptions check applies.
+rules the CSP exceptions check applies. The workflow builds the site
+first when the source is a `<meta>` one, as that check's does.
 
 The matching footer rule lives in the smoke test: every audited page must
 link to the statement (`SMOKE_PRIVACY_URL`, derived from `privacy.page`

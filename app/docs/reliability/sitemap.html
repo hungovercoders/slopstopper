@@ -116,7 +116,7 @@
     <tr><td><code>reliability.sitemap.llms_path</code></td><td><code>/llms.txt</code></td><td>Path to llms.txt for the cross-check (<code>--llms-path</code>)</td></tr>
   </tbody>
 </table></div>
-<p>Sitemap and <code>llms.txt</code> <code>&lt;loc&gt;</code>s carry absolute production URLs even when served from a local build, so the check <strong>rebases every path onto the origin under test</strong>. It never HEADs the production domain from a localhost run, and behaves identically in local, CI and deployed runs.</p>
+<p>Sitemap and <code>llms.txt</code> <code>&lt;loc&gt;</code>s carry absolute production URLs even when served from a local build, so the check <strong>rebases every path onto the origin under test</strong>. It never HEADs the production domain from a localhost run, and behaves identically in local, CI and deployed runs. A site under a sub-path (a GitHub Pages project site, <code>https://org.github.io/project</code>) is audited at that address: a <code>&lt;loc&gt;</code> that already carries <code>/project</code> lands on it once, not as <code>/project/project/…</code>.</p>
 <h2 id="running-it">Running it</h2>
 <div class="codeblock codeblock--sh" data-copyable><pre><code># Crawl + audit a deployed site
 task ss:reliability:sitemap -- https://your-site.example.com

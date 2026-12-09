@@ -390,6 +390,20 @@ def test_the_csp_build_step_reads_both_header_keys_without_swallowing_a_cli_fail
     assert '[ "$(slopstopper' not in step
 
 
+def test_the_privacy_workflow_builds_a_meta_source_as_the_csp_workflow_does():
+    """hygiene:privacy reads the same headers source, and in CI a built-HTML
+    source that is missing is a failure to run, so its workflow needs the
+    build the CSP one has (hungovercoders/slopstopper#630)."""
+    def commands(workflow: str, before: str) -> str:
+        text = _text(workflow)
+        step = text[text.index("- name: Build the site"):text.index(before)]
+        return step[step.index("run: |"):]
+
+    privacy = commands("ss-hygiene-privacy-check.yml", "- name: Run privacy statement check")
+    assert privacy == commands("ss-hygiene-csp-exceptions-check.yml", "- name: Run CSP exceptions check")
+    assert "npm run build" in privacy
+
+
 def test_the_cloudflare_trigger_dispatches_only_workflows_that_take_a_url():
     text = _text("ss-cloudflare-deployed.yml")
     block = text[text.index("checks=(") : text.index(")", text.index("checks=("))]
