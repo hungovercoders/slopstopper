@@ -170,6 +170,50 @@ def test_rebase_puts_prod_loc_on_test_origin():
     assert sitemap._rebase("http://t", "https://prod.example/a.html") == "http://t/a.html"
 
 
+def test_rebase_does_not_repeat_the_sub_path_of_the_address_under_test():
+    base = "https://org.github.io/project"
+    assert sitemap._rebase(base, "https://org.github.io/project/sitemap-0.xml") == f"{base}/sitemap-0.xml"
+    assert sitemap._rebase(base + "/", "https://org.github.io/project/a/") == f"{base}/a/"
+    assert sitemap._rebase(base, "https://org.github.io/project") == f"{base}/"
+
+
+def test_rebase_keeps_a_path_that_only_starts_like_the_sub_path():
+    base = "http://t/project"
+    assert sitemap._rebase(base, "https://prod.example/projects/a.html") == f"{base}/projects/a.html"
+    assert sitemap._rebase(base, "https://prod.example/a.html") == f"{base}/a.html"
+
+
+def test_audit_passes_for_a_site_under_a_sub_path(monkeypatch):
+    """A GitHub Pages project site: every `<loc>`, link and crawled path
+    carries the sub-path, and the sitemap is an index (hungovercoders/slopstopper#629)."""
+    base = "http://t/project"
+    html = "text/html; charset=utf-8"
+    index = SITEMAP_INDEX.replace("https://prod.example/", "https://org.github.io/project/")
+    urlset = URLSET.replace("https://prod.example/", "https://org.github.io/project/")
+    pages = {
+        f"{base}/": (200, html, '<a href="/project/a.html">A</a> <a href="/project/b.html">B</a>'),
+        f"{base}/a.html": (200, html, '<a href="/project/">home</a>'),
+        f"{base}/b.html": (200, html, '<a href="/project/a.html">A</a>'),
+        f"{base}/sitemap.xml": (200, "application/xml", index),
+        f"{base}/sitemap-0.xml": (200, "application/xml", urlset),
+        f"{base}/llms.txt": (200, "text/plain", LLMS.replace("https://prod.example/", "https://org.github.io/project/")
+                             .replace("(/a.html)", "(/project/a.html)").replace("(/b.html)", "(/project/b.html)")),
+    }
+    FakeNet(pages).install(monkeypatch)
+    result = sitemap._audit(base, "/sitemap.xml", "/llms.txt", 200, [], [], True, False)
+    assert result["issues"] == [], result
+    assert result["crawled_count"] == 3 and result["sitemap_count"] == 3
+
+
+def test_a_dead_entry_under_a_sub_path_is_probed_where_it_would_be_served(monkeypatch):
+    base = "http://t/project"
+    probed = []
+    monkeypatch.setattr(sitemap, "_head_ok", lambda url: (probed.append(url), (False, "HTTP 404"))[1])
+    dead, _orphans = sitemap._diff_extra(base, {"/project/gone.html"}, True, [], [])
+    assert probed == [f"{base}/gone.html"]
+    assert [d["path"] for d in dead] == ["/project/gone.html"]
+
+
 # ── crawler ──────────────────────────────────────────────────────
 
 

@@ -53,7 +53,7 @@ Read from environment variables or `.slopstopper.yml`'s `reliability.sitemap` bl
 | `reliability.sitemap.require_llms_complete` | `false` | Fail if a reachable page is absent from llms.txt (`--require-llms-complete`) |
 | `reliability.sitemap.llms_path` | `/llms.txt` | Path to llms.txt for the cross-check (`--llms-path`) |
 
-Sitemap and `llms.txt` `<loc>`s carry absolute production URLs even when served from a local build, so the check **rebases every path onto the origin under test**. It never HEADs the production domain from a localhost run, and behaves identically in local, CI and deployed runs.
+Sitemap and `llms.txt` `<loc>`s carry absolute production URLs even when served from a local build, so the check **rebases every path onto the origin under test**. It never HEADs the production domain from a localhost run, and behaves identically in local, CI and deployed runs. A site under a sub-path (a GitHub Pages project site, `https://org.github.io/project`) is audited at that address: a `<loc>` that already carries `/project` lands on it once, not as `/project/project/…`.
 
 ## Running it
 
