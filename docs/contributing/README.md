@@ -119,6 +119,7 @@ can fail a Python test).
 ```bash
 task contributing:test                       # whole suite
 task contributing:test -- -k docs_size       # filter (any pytest args after --)
+task contributing:test -- -n 0 --pdb         # one process instead of one per core
 task -t cli/Taskfile.yml test                # same thing, without the alias
 ```
 

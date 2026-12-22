@@ -52,6 +52,8 @@ dependencies = [
 [project.optional-dependencies]
 test = [
   "pytest>=7",
+  # cli/Taskfile.yml's `test` runs the suite on one worker per core.
+  "pytest-xdist>=3",
   # test_suite.py builds the wheel and the sdist to prove the suite ships.
   "build>=1",
   "hatchling>=1.25",
