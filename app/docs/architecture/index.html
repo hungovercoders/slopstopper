@@ -218,6 +218,14 @@ Taskfile.yml              # Thin root, `includes: { ss: ./Taskfile.ss.yml }`</co
     FB -.-&gt;|fix &amp; iterate| PR</code></pre></div></div>
   </details>
 </figure>
+<h3 id="what-the-outer-loop-leaves-out">What the outer loop leaves out</h3>
+<p>Three rules keep a run from costing more than its verdict is worth:</p>
+<ul>
+  <li><strong>A push the deploy already covers can be skipped.</strong> The URL-driven checks (the ones <a href="https://github.com/hungovercoders/slopstopper/blob/main/.github/workflows/ss-cloudflare-deployed.yml" rel="noopener noreferrer"><code>ss-cloudflare-deployed.yml</code></a> dispatches) run on pull requests, pushes to <code>main</code>, a schedule and after a deploy. Where a deploy triggers them, the push run audits a build the pull request has audited, moments before the deploy's run audits the site itself. Set the repository variable <code>SLOPSTOPPER_CHECKS_ON_DEPLOY</code> to <code>true</code> and the push run's job is skipped. Leave it unset where nothing runs the checks after a deploy, or <code>main</code> is audited only on the schedule.</li>
+  <li><strong>A job stops after 30 minutes</strong>, not at GitHub's six-hour limit. <code>SLOPSTOPPER_TIMEOUT_MINUTES</code> raises the limit for a suite that needs longer.</li>
+  <li><strong>A passing workflow starts nothing else.</strong> <a href="https://github.com/hungovercoders/slopstopper/blob/main/.github/workflows/ss-workflow-failure-issue.yml" rel="noopener noreferrer"><code>ss-workflow-failure-issue.yml</code></a> starts a job only when a workflow fails on <code>main</code>. It closes a recovered workflow's issue in a daily sweep, which looks a workflow up only while its issue is open; <code>gh workflow run ss-workflow-failure-issue.yml</code> sweeps now. A check's own issue (<code>emit --target issue</code>) still closes in the run that passes.</li>
+</ul>
+<p>Both are repository variables (<code>gh variable set &lt;NAME&gt; --body &lt;value&gt;</code>, or Settings → Secrets and variables → Actions → Variables), so a refresh, which rewrites the workflow files, leaves them alone.</p>
 <h3 id="how-the-loops-work-together">How the Loops Work Together</h3>
 <div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
   <thead><tr><th>Loop</th><th>Where</th><th>Speed</th><th>Triggered by</th></tr></thead>

@@ -69,7 +69,7 @@
         <article class="lesson">
 <p><strong>Goal.</strong> Read one check workflow end to end, see that it is the same <code>task</code> line you have been typing, and follow a red check from the Actions log to the pull request comment to the issue it raises on <code>main</code>.</p>
 <h2 id="why-this-lesson">Why this lesson</h2>
-<p>The checks are the same locally and in CI by design, so the workflows are thin: a checkout, a setup step, the one <code>task</code> line, and the plumbing that turns its exit code into something a reviewer sees. That plumbing is the operational loop, and it is where a suite of twenty-odd checks either stays usable or turns into noise. Twenty-five comment cards on every pull request is noise. One rolling comment that says "2 of 25 failed" and folds the rest away is a signal, and a red check on <code>main</code> that opens an issue and closes it on the next green run is a signal nobody has to remember to look for.</p>
+<p>The checks are the same locally and in CI by design, so the workflows are thin: a checkout, a setup step, the one <code>task</code> line, and the plumbing that turns its exit code into something a reviewer sees. That plumbing is the operational loop, and it is where a suite of twenty-odd checks either stays usable or turns into noise. Twenty-five comment cards on every pull request is noise. One rolling comment that says "2 of 25 failed" and folds the rest away is a signal, and a red check on <code>main</code> that opens an issue and closes it once it is green again is a signal nobody has to remember to look for.</p>
 <p>This lesson is mostly reading. The runnable blocks are the greps that prove each claim against the workflows the installer wrote, which are the ones the CLI you are running ships.</p>
 <h2 id="you-will-need">You will need</h2>
 <p>The demo repo from the <a href="../learn.html">syllabus</a>, with the CLI on PATH. Nothing runs against a server.</p>
@@ -107,14 +107,14 @@ sed -n '/^    steps:/,$p' .github/workflows/ss-hygiene-entry-files-check.yml | g
 <div class="codeblock codeblock--out" tabindex="0"><pre><code>27</code></pre></div>
 <p>The list is explicit because <code>workflow_run</code> cannot glob, so adding a check means adding a row here; a test in the CLI's suite fails when a check's workflow is missing from it.</p>
 <h3 id="4-the-issue-a-red-check-raises-on-main">4. The issue a red check raises on main</h3>
-<p>A check that fails on a pull request blocks the merge. A check that fails on <code>main</code> has nobody to block, so it opens an issue instead, and closes it on the next green run. Two mechanisms do this:</p>
+<p>A check that fails on a pull request blocks the merge. A check that fails on <code>main</code> has nobody to block, so it opens an issue instead, and closes it once the check is green again. Two mechanisms do this:</p>
 <ul>
   <li><strong>The check's own emitter</strong>, <code>slopstopper emit &lt;check&gt; --target issue</code>, opens or updates a tracking issue on a finding, and <code>--on-pass=close</code> closes it. It stays silent on exit 2, because a missing tool is not a finding.</li>
-  <li><strong>The workflow-failure tracker</strong>, which files any failed run on <code>main</code>, whatever the cause, so a check that could not run is still visible as a broken run.</li>
+  <li><strong>The workflow-failure tracker</strong>, which files any failed run on <code>main</code>, whatever the cause, so a check that could not run is still visible as a broken run. A job starts only for a failure; a daily sweep closes the issue of a workflow that passes on <code>main</code> again, so a green run costs no second runner.</li>
 </ul>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>grep -n "conclusion == 'failure'" -A1 .github/workflows/ss-workflow-failure-issue.yml</code></pre></div>
-<div class="codeblock codeblock--out" tabindex="0"><pre><code>50:      github.event.workflow_run.conclusion == 'failure' &amp;&amp;
-51-      github.event.workflow_run.head_branch == 'main'</code></pre></div>
+<div class="codeblock codeblock--out" tabindex="0"><pre><code>59:      github.event.workflow_run.conclusion == 'failure' &amp;&amp;
+60-      github.event.workflow_run.head_branch == 'main'</code></pre></div>
 <h3 id="5-the-rest-of-the-loop">5. The rest of the loop</h3>
 <ul>
   <li><strong>Auto-label.</strong> <code>.github/labeler.yml</code> maps changed paths to labels, so a pull request touching a check's workflow, docs or module gets its category label without anyone choosing it. The workflow uses <code>pull_request</code>, because GitHub blocks <code>pull_request_target</code> on public repositories by default. A fork's token cannot add labels, so the job skips pull requests from forks.</li>
@@ -123,9 +123,9 @@ sed -n '/^    steps:/,$p' .github/workflows/ss-hygiene-entry-files-check.yml | g
 </ul>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>grep -l "cron:" .github/workflows/ss-*.yml | wc -l
 grep -n "cron:" .github/workflows/ss-reliability-smoke-tests.yml</code></pre></div>
-<div class="codeblock codeblock--out" tabindex="0"><pre><code>13
+<div class="codeblock codeblock--out" tabindex="0"><pre><code>15
 19:    - cron: '17 */6 * * *'</code></pre></div>
-<p>Thirteen of the workflows this repo carries also run on a schedule, so a site that breaks between pushes is noticed; smoke is the most frequent, every six hours.</p>
+<p>Fifteen of the workflows this repo carries also run on a schedule, so a site that breaks between pushes is noticed; smoke is the most frequent, every six hours.</p>
 <h2 id="checkpoint">Checkpoint</h2>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>grep -h "uses: " .github/workflows/ss-*.yml | grep -v "./.github/actions" | grep -v '@[0-9a-f]\{40\}' | wc -l</code></pre></div>
 <div class="codeblock codeblock--out" tabindex="0"><pre><code>0</code></pre></div>
@@ -137,7 +137,7 @@ git clean -fdq</code></pre></div>
 <details class="details">
   <summary>Solution</summary>
   <div class="details__body">
-<div class="codeblock codeblock--sh" data-copyable><pre><code>grep -l "slopstopper serve &amp;" .github/workflows/ss-*.yml</code></pre></div>
+<div class="codeblock codeblock--sh" data-copyable><pre><code>grep -l "slopstopper serve &gt;" .github/workflows/ss-*.yml</code></pre></div>
 <p>The browser checks build nothing when the site has no build step, and on a pull request they serve the repo on the runner and audit <code>localhost:8080</code>, the same thing you did in lessons 11 to 15; on a deploy or a schedule they audit the real URL instead. The API checks never do this, because an API is not a static bundle the CLI can serve, and guessing a start command would be worse than not guessing.</p>
   </div>
 </details>

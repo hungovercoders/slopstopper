@@ -24,6 +24,8 @@ Configuration (.slopstopper.yml, all optional):
       smoke: /,/blog,/about       # which paths to smoke-test
     smoke:
       og_image_path: /og-image.png  # '' to skip the og-image assertion
+    reliability:
+      workers: 2                    # pages checked at once (see checks/_playwright.py)
     privacy:                        # read through checks/privacy.page_url()
       page: auto                    # the statement; '' opts out of the link rule too
       url: auto                     # the path every audited page must link to

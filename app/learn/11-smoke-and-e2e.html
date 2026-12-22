@@ -128,7 +128,7 @@ rm -rf test-results</code></pre></div>
   e2e:   /
 smoke:
   og_image_path: ''</code></pre></div>
-<p><code>--ci</code> adds retries, a single worker and the HTML report, and is what the workflows pass. <code>SMOKE_PAGES</code> and <code>E2E_PAGES</code> override the lists for one run. Assertions specific to your site, a login or a basket, belong in an ejected copy of the spec: <code>slopstopper templates eject tests/e2e.spec.ts</code> drops one into <code>.ss/</code> and the CLI picks it up from there.</p>
+<p><code>--ci</code> adds retries, a worker per core and the HTML report, and is what the workflows pass. <code>SMOKE_PAGES</code> and <code>E2E_PAGES</code> override the lists for one run. Assertions specific to your site, a login or a basket, belong in an ejected copy of the spec: <code>slopstopper templates eject tests/e2e.spec.ts</code> drops one into <code>.ss/</code> and the CLI picks it up from there.</p>
 <h2 id="checkpoint">Checkpoint</h2>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>out=$(slopstopper run reliability:smoke -- http://localhost:8099 2&gt;&amp;1)
 kill "$(cat scratch/serve.pid)"

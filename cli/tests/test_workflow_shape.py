@@ -451,3 +451,68 @@ def test_the_doc_updater_labels_its_prs_slopstopper():
     assert labels and "slopstopper" in [l.strip() for l in labels.group(1).split(",")]
     # The lock is what runs; it must have been recompiled from the .md.
     assert '"labels":["documentation","automation","slopstopper"]' in DOC_UPDATER_LOCK.read_text()
+
+
+# ── nothing runs longer, or more often, than it has to ──────────────
+#
+# Three costs that no check's verdict shows: a hung job that runs to
+# GitHub's six-hour limit, five idle seconds in every job that starts the
+# local server, and a second audit of main's build when the deploy is
+# about to be audited anyway.
+
+CHECKED_FOR_TIMEOUTS = [w for w in ALL_WORKFLOWS if w.startswith("ss-") and not w.endswith(".lock.yml")] + ["ci-cli.yml"]
+
+
+def _jobs(text: str) -> dict[str, str]:
+    """Each job's name and text, by the two-space key under `jobs:`."""
+    body = text[text.index("\njobs:\n") + len("\njobs:\n"):]
+    parts = re.split(r"(?m)^  ([A-Za-z0-9_-]+):\n", body)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+@pytest.mark.parametrize("workflow", CHECKED_FOR_TIMEOUTS)
+def test_every_job_has_a_timeout(workflow):
+    for name, job in _jobs(_text(workflow)).items():
+        assert re.search(r"(?m)^    timeout-minutes: \S", job), (
+            f"{workflow}: job `{name}` has no timeout-minutes, so a hang runs for six hours"
+        )
+
+
+@pytest.mark.parametrize("workflow", [w for w in WORKFLOWS if "slopstopper serve" in _text(w) and "run: |" in _text(w)])
+def test_the_local_server_does_not_hold_the_step_open(workflow):
+    """A background process that inherits a step's output keeps the runner
+    waiting five seconds after the step ends (actions/runner's
+    ProcessInvoker), so the server writes to a file the stop step prints."""
+    text = _text(workflow)
+    starts = re.findall(r"(?m)^ +(slopstopper serve[^\n]*&)$", text)
+    if not starts:
+        return
+    assert starts == ['slopstopper serve > "$RUNNER_TEMP/slopstopper-serve.log" 2>&1 &'], (workflow, starts)
+    stop = text[text.index("- name: Stop local server"):]
+    assert 'cat "$RUNNER_TEMP/slopstopper-serve.log"' in stop.split("\n      - name:", 1)[0], workflow
+
+
+def test_the_fixture_finds_the_workflows_that_serve_locally():
+    assert sum('slopstopper serve > "$RUNNER_TEMP/' in _text(w) for w in WORKFLOWS) >= 10
+
+
+PUSH_SKIP = "(github.event_name != 'push' || vars.SLOPSTOPPER_CHECKS_ON_DEPLOY != 'true')"
+
+
+@pytest.mark.parametrize("workflow", sorted(_dispatched_by_cloudflare()))
+def test_a_check_run_after_every_deploy_can_skip_the_push(workflow):
+    """Every workflow a deploy dispatches is one a deploy covers, so each
+    can leave the push to main to it; and the opt-in must not drop the
+    successful-deployment gate it sits beside."""
+    job_if = re.search(r"(?m)^    if: \|\n((?:      [^\n]*\n)+)", _text(workflow))
+    assert job_if, workflow
+    condition = job_if.group(1)
+    assert PUSH_SKIP in condition, workflow
+    assert "github.event.deployment_status.state == 'success'" in condition, workflow
+
+
+def test_only_checks_a_deploy_runs_skip_the_push():
+    """A static check has no deploy to wait for: skipping its push would
+    leave main unchecked."""
+    skipping = {w for w in WORKFLOWS if "SLOPSTOPPER_CHECKS_ON_DEPLOY" in _text(w)}
+    assert skipping == _dispatched_by_cloudflare()

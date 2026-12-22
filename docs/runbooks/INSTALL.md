@@ -125,6 +125,8 @@ Most checks need nothing from you. For the rest:
 
 Deploy needs no secrets, because Cloudflare Workers Builds connects via the GitHub App.
 
+**Repo variables** (same page, Variables tab), both optional: `SLOPSTOPPER_CHECKS_ON_DEPLOY=true` skips the push-to-`main` run of the URL-driven checks once your deploys run them, and `SLOPSTOPPER_TIMEOUT_MINUTES` raises each check job's 30-minute limit. [What the outer loop leaves out](../architecture/README.md#what-the-outer-loop-leaves-out) says when to set each. A refresh never touches them.
+
 **Thresholds** (complexity ceiling, doc size, entry-file token budgets and the rest) are keys in [`.slopstopper.yml.example`](../../.slopstopper.yml.example). Lighthouse budgets ship inside the wheel; override via `.ss/`.
 
 **Docs layout.** The docs checks enforce AGENTS.md-first. `AGENTS.md` stays under ~2k tokens with explicit routes, `CLAUDE.md` is exactly `@AGENTS.md`, `docs/README.md` is the map and every doc is routed. A fresh install seeds the scaffolds; an existing repo gets paste-ready fixes in the `entry-files` report.

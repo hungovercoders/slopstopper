@@ -61,6 +61,16 @@ runs locally before commits, and the PNG outputs are checked in.
   `github.ref == 'refs/heads/main'`, so a provider whose
   `deployment_status` carries a SHA rather than a branch ref, or a repo
   whose default branch isn't `main`, gets the checks but not the issues.
+- **No second audit on the push.** This repo sets the repository variable
+  `SLOPSTOPPER_CHECKS_ON_DEPLOY` to `true`, so a push to `main` does not
+  also build and audit the site: the dispatch above audits the deploy
+  ([why](../architecture/README.md#what-the-outer-loop-leaves-out)).
+- **The four API checks are switched off.** `profile: ui` drops them, but
+  this repo carries every workflow it ships, so `ss-hygiene-openapi-check.yml`,
+  `ss-reliability-api-health-check.yml`, `ss-reliability-api-latency-check.yml`
+  and `ss-security-api-headers-check.yml` are disabled in the Actions
+  settings (`gh workflow disable <file>`) to keep them from running as
+  no-ops. Enable one to try a change to it from a branch.
 - **Live-health README badge.** The existing
   [`ss-reliability-smoke-tests.yml`](../../.github/workflows/ss-reliability-smoke-tests.yml)
   workflow runs every six hours and after every deploy, and its GitHub Actions

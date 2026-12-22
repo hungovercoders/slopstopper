@@ -98,3 +98,109 @@ def test_a_repeat_failure_comments_on_its_existing_failure_issue(tmp_path):
                   [CWV_ISSUE, existing])
     # An issue from before the label shipped is relabelled, then commented on.
     assert calls == [["label", 9, "slopstopper"], ["comment", 9]]
+
+
+# ── the recovery sweep ────────────────────────────────────────────
+#
+# A failure's issue used to be closed by a job that started after every
+# passing workflow on main, nearly always to find nothing open. The sweep
+# asks once a day instead, and only looks a workflow up when an issue is open.
+
+SWEEP_HARNESS = """
+const issues = %(issues)s;
+const workflows = %(workflows)s;
+const runs = %(runs)s;
+const calls = [];
+const github = { rest: {
+  issues: {
+    listForRepo: async (args) => { calls.push(['issues', args.state, args.labels]); return { data: issues }; },
+    createComment: async (args) => { calls.push(['comment', args.issue_number]); },
+    update: async (args) => { calls.push([args.state, args.issue_number]); },
+  },
+  actions: {
+    listRepoWorkflows: async () => { calls.push(['workflows']); return { data: { workflows } }; },
+    listWorkflowRuns: async (args) => {
+      calls.push(['runs', args.workflow_id, args.branch, args.status]);
+      return { data: { workflow_runs: runs[args.workflow_id] || [] } };
+    },
+  },
+}};
+const context = { repo: { owner: 'o', repo: 'r' } };
+console.log = () => {};
+(async () => {
+%(script)s
+})().then(() => process.stdout.write(JSON.stringify(calls)));
+"""
+
+SMOKE = "SlopStopper · Reliability Smoke Tests"
+SMOKE_ISSUE = {"number": 9, "title": f"❌ Workflow Failure: {SMOKE}", "labels": [{"name": "workflow-failure"}]}
+WORKFLOW_LIST = [{"id": 11, "name": SMOKE}, {"id": 12, "name": "SlopStopper · HTTPS Redirect Check"}]
+LOOKED_UP = [["issues", "open", "workflow-failure"], ["workflows"], ["runs", 11, "main", "completed"]]
+
+
+def _run(conclusion: str, event: str = "schedule") -> dict:
+    return {"id": 1, "html_url": RUN_URL, "conclusion": conclusion, "event": event}
+
+
+def _sweep(tmp_path, open_issues: list[dict], runs: dict[int, list[dict]]) -> list:
+    script = yaml_block(WORKFLOW, "script", step="Close the issue of each workflow that passes on main again")
+    js = tmp_path / "sweep.js"
+    js.write_text(SWEEP_HARNESS % {"issues": json.dumps(open_issues), "workflows": json.dumps(WORKFLOW_LIST),
+                                   "runs": json.dumps(runs), "script": script})
+    out = subprocess.run(["node", str(js)], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def test_with_no_failure_issue_open_the_sweep_looks_nothing_up(tmp_path):
+    assert _sweep(tmp_path, [], {11: [_run("success")]}) == [["issues", "open", "workflow-failure"]]
+
+
+def test_a_workflow_passing_on_main_again_has_its_issue_closed(tmp_path):
+    calls = _sweep(tmp_path, [SMOKE_ISSUE], {11: [_run("success"), _run("failure")]})
+    assert calls == [*LOOKED_UP, ["comment", 9], ["closed", 9]]
+
+
+@pytest.mark.parametrize("latest", ["failure", "timed_out", "startup_failure"])
+def test_a_workflow_still_failing_keeps_its_issue(tmp_path, latest):
+    assert _sweep(tmp_path, [SMOKE_ISSUE], {11: [_run(latest), _run("success")]}) == LOOKED_UP
+
+
+@pytest.mark.parametrize("no_verdict", ["skipped", "cancelled"])
+def test_a_skipped_or_cancelled_run_is_looked_past(tmp_path, no_verdict):
+    """A push run the repo skips (SLOPSTOPPER_CHECKS_ON_DEPLOY) or a cancelled
+    one is neither a recovery nor a failure: the run before it decides."""
+    assert _sweep(tmp_path, [SMOKE_ISSUE], {11: [_run(no_verdict), _run("failure")]}) == LOOKED_UP
+    calls = _sweep(tmp_path, [SMOKE_ISSUE], {11: [_run(no_verdict), _run("success")]})
+    assert calls[-1] == ["closed", 9]
+
+
+def test_a_pull_request_from_a_branch_called_main_closes_nothing(tmp_path):
+    runs = {11: [_run("success", event="pull_request"), _run("failure")]}
+    assert _sweep(tmp_path, [SMOKE_ISSUE], runs) == LOOKED_UP
+
+
+def test_an_issue_for_a_workflow_that_is_gone_or_has_never_passed_is_left_open(tmp_path):
+    gone = {"number": 4, "title": "❌ Workflow Failure: SlopStopper · Renamed Away", "labels": []}
+    assert _sweep(tmp_path, [gone], {}) == LOOKED_UP[:2]
+    assert _sweep(tmp_path, [SMOKE_ISSUE], {}) == LOOKED_UP
+
+
+def test_only_issues_the_tracker_titled_are_swept(tmp_path):
+    """The `workflow-failure` label can sit on a person's issue or a pull
+    request; the sweep closes only what the raise job opened."""
+    by_hand = {"number": 5, "title": "Smoke keeps failing on Mondays", "labels": []}
+    pull = {**SMOKE_ISSUE, "number": 6, "pull_request": {"url": "x"}}
+    assert _sweep(tmp_path, [by_hand, pull], {11: [_run("success")]}) == [["issues", "open", "workflow-failure"]]
+
+
+def test_no_job_starts_for_a_workflow_that_passed():
+    """`workflow_run` cannot filter on conclusion, so every finished workflow
+    triggers this one. The only job that may then start is the one for a
+    failure; the sweep runs on its own schedule."""
+    text = WORKFLOW.read_text()
+    jobs = text[text.index("\njobs:"):]
+    raise_job, sweep_job = jobs.split("\n  close-recovered:")
+    assert "github.event.workflow_run.conclusion == 'failure'" in raise_job
+    assert "if: github.event_name != 'workflow_run'" in sweep_job
+    assert "conclusion == 'success'" not in text.split("\njobs:")[1].split("steps:")[0]
+    assert "  schedule:\n" in text and "  workflow_dispatch:\n" in text

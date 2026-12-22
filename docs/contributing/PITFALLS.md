@@ -38,6 +38,19 @@ before; the rule is "do the obvious thing the obvious way."
   on to the end. Copy the block from
   [`ss-reliability-smoke-tests.yml`](../../.github/workflows/ss-reliability-smoke-tests.yml):
   it cancels only within one PR, so nothing on `main` is ever cancelled.
+- **Adding a job without `timeout-minutes`.** A hang then runs to
+  GitHub's six-hour limit. A check job takes the line every other check
+  has, `${{ fromJSON(vars.SLOPSTOPPER_TIMEOUT_MINUTES || '30') }}`, so an
+  adopter can raise it without editing a file a refresh rewrites.
+- **Backgrounding a server with the step's output attached.** `server &`
+  leaves the runner waiting five seconds after the step ends, in every
+  job that does it. Send the output to a file under `$RUNNER_TEMP` and
+  print it in the step that stops the server, as the "Start local
+  server" steps do.
+- **Starting a job after every passing workflow.** `workflow_run` cannot
+  filter on conclusion, so a job whose `if:` accepts `success` starts a
+  runner for each green run on `main`. Do recurring housekeeping on a
+  schedule, as the failure tracker's sweep does.
 - **Scheduling a workflow on minute 0.** GitHub delays the top of the
   hour most and drops runs when it is busy. Pick an odd minute that no
   other workflow uses. A shape test fails on either.

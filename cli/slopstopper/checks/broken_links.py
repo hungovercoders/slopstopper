@@ -28,6 +28,7 @@ Configuration (.slopstopper.yml, all optional):
       coverage:
         pr: changed     # see slopstopper.discovery for the resolution order
         main: sitemap
+      workers: 2        # pages checked at once (see checks/_playwright.py)
 
 See .slopstopper.yml.example for the canonical schema and coverage
 modes.

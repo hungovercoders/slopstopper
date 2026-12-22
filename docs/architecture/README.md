@@ -190,6 +190,34 @@ flowchart LR
     FB -.->|fix & iterate| PR
 ```
 
+### What the outer loop leaves out
+
+Three rules keep a run from costing more than its verdict is worth:
+
+- **A push the deploy already covers can be skipped.** The URL-driven
+  checks (the ones [`ss-cloudflare-deployed.yml`](../../.github/workflows/ss-cloudflare-deployed.yml)
+  dispatches) run on pull requests, pushes to `main`, a schedule and after
+  a deploy. Where a deploy triggers them, the push run audits a build the
+  pull request has audited, moments before the deploy's run audits the
+  site itself. Set the repository variable `SLOPSTOPPER_CHECKS_ON_DEPLOY`
+  to `true` and the push run's job is skipped. Leave it unset where
+  nothing runs the checks after a deploy, or `main` is audited only on
+  the schedule.
+- **A job stops after 30 minutes**, not at GitHub's six-hour limit.
+  `SLOPSTOPPER_TIMEOUT_MINUTES` raises the limit for a suite that needs
+  longer.
+- **A passing workflow starts nothing else.**
+  [`ss-workflow-failure-issue.yml`](../../.github/workflows/ss-workflow-failure-issue.yml)
+  starts a job only when a workflow fails on `main`. It closes a
+  recovered workflow's issue in a daily sweep, which looks a workflow up
+  only while its issue is open; `gh workflow run
+  ss-workflow-failure-issue.yml` sweeps now. A check's own issue
+  (`emit --target issue`) still closes in the run that passes.
+
+Both are repository variables (`gh variable set <NAME> --body <value>`,
+or Settings → Secrets and variables → Actions → Variables), so a refresh,
+which rewrites the workflow files, leaves them alone.
+
 ### How the Loops Work Together
 
 | Loop | Where | Speed | Triggered by |

@@ -365,6 +365,16 @@ reliability:
     # workflow artifact. Never enable for private or authenticated sites.
     public_report: false
 
+  # ── Pages checked at once (smoke, e2e, accessibility, broken-links) ─
+  # How many pages the four Playwright checks open in parallel: a count,
+  # or a share of the machine's cores (50%). Unset (default) → every core
+  # in CI, where the check is all the runner is doing, and Playwright's
+  # own default of half the cores on your machine. Set 1 when parallel
+  # requests trip a rate limit or a WAF on the audited site, or when a
+  # page under test holds state another page changes. PLAYWRIGHT_WORKERS
+  # in the environment wins over this key.
+  workers:
+
   # ── llms.txt AI-discoverability check ──────────────────────────────
   # `reliability:llms-txt` audits /llms.txt, the llmstxt.org convention for
   # a curated markdown map that lets AI assistants read your key content

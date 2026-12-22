@@ -320,6 +320,29 @@ def test_base_env_sets_json_path_url_and_ci_only_in_ci_mode(isolated_cwd, monkey
     assert _playwright.base_env(_FAKE_CHECK, "https://x", ci_mode=True)["CI"] == "true"
 
 
+def test_base_env_passes_the_configured_worker_count(write_config, monkeypatch):
+    monkeypatch.delenv("PLAYWRIGHT_WORKERS", raising=False)
+    assert "PLAYWRIGHT_WORKERS" not in _playwright.base_env(_FAKE_CHECK, "https://x", ci_mode=True)
+    write_config("reliability:\n  workers: 50%\n")
+    assert _playwright.base_env(_FAKE_CHECK, "https://x", ci_mode=True)["PLAYWRIGHT_WORKERS"] == "50%"
+    # The caller's environment wins over .slopstopper.yml, as for every other key.
+    monkeypatch.setenv("PLAYWRIGHT_WORKERS", "1")
+    assert _playwright.base_env(_FAKE_CHECK, "https://x", ci_mode=True)["PLAYWRIGHT_WORKERS"] == "1"
+
+
+@pytest.mark.parametrize("value", ["0", "many", "1.5", "-2", "150 %"])
+def test_an_unusable_worker_count_is_warned_about_and_dropped(write_config, monkeypatch, capsys, value):
+    """Playwright's own error for a bad `workers` names neither the key nor
+    the env var, so the value never reaches it."""
+    monkeypatch.delenv("PLAYWRIGHT_WORKERS", raising=False)
+    write_config(f"reliability:\n  workers: '{value}'\n")
+    assert "PLAYWRIGHT_WORKERS" not in _playwright.base_env(_FAKE_CHECK, "https://x", ci_mode=True)
+    assert "reliability.workers" in capsys.readouterr().err
+    monkeypatch.setenv("PLAYWRIGHT_WORKERS", value)
+    assert "PLAYWRIGHT_WORKERS" not in _playwright.base_env(_FAKE_CHECK, "https://x", ci_mode=True)
+    assert "PLAYWRIGHT_WORKERS" in capsys.readouterr().err
+
+
 def test_run_check_returns_two_when_npx_missing(monkeypatch, isolated_cwd, capsys):
     code, captured = _run_fake(["--url", "https://x"], monkeypatch, npx=False)
     assert code == 2

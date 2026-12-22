@@ -34,6 +34,8 @@ Configuration (.slopstopper.yml, all optional):
       e2e: /,/pricing            # start paths for the journeys (default /)
     e2e:
       max_links: 25              # nav links followed per start path
+    reliability:
+      workers: 2                 # pages checked at once (see checks/_playwright.py)
 
 See .slopstopper.yml.example for the canonical schema.
 

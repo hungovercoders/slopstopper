@@ -36,7 +36,7 @@
 | `ss-reliability-broken-links-check.yml` | `task ss:reliability:broken-links -- <URL>` | `slopstopper run reliability:broken-links <URL>` | ✓ | ✓ | – |
 | `ss-reliability-api-health-check.yml` | `task ss:reliability:api-health -- <URL>` | `slopstopper run reliability:api-health <URL>` | ✓ | – (never builds locally) | – |
 | `ss-reliability-api-latency-check.yml` | `task ss:reliability:api-latency -- <URL>` | `slopstopper run reliability:api-latency <URL>` | ✓ | – (never builds locally) | – |
-| `ss-workflow-failure-issue.yml` | (CI-only, operational, runs on workflow_run) | – | – | – | – |
+| `ss-workflow-failure-issue.yml` | (CI-only, operational: raises on a failed workflow_run, closes recovered issues in a daily sweep) | – | – | – | – |
 
 For dynamic checks (`URL ✓`): pass the URL as a bare-positional arg after `--` (Task) or directly (CLI). Pointing at `http://localhost:8080` with `slopstopper serve` serving the built site is the fastest local loop.
 

@@ -205,7 +205,7 @@ Smoke tests are lightweight, critical-path tests that verify a deployed site is 
 # Pass URL as a positional argument (works for any reliability check)
 task ss:reliability:smoke -- https://your-site.example.com
 
-# Add --ci for retries + HTML report + single worker
+# Add --ci for retries + HTML report + a worker per core
 task ss:reliability:smoke -- https://your-site.example.com --ci
 
 # Or set the env var (handy when chaining `BROKEN_LINKS_PAGES=… SMOKE_TEST_URL=…`)
@@ -216,7 +216,7 @@ SMOKE_TEST_URL=https://your-site.example.com task ss:reliability:smoke
 
 ### Running in CI
 
-The canonical shape is the ready-to-run workflow the installer copies to [`.github/workflows/ss-reliability-smoke-tests.yml`](../../.github/workflows/ss-reliability-smoke-tests.yml). It runs on PRs, pushes to `main`, a six-hourly schedule, `deployment_status` events, and `workflow_dispatch` (which is how `ss-cloudflare-deployed.yml` runs it after a Workers Builds deploy); on failure it opens (or updates) a tracking issue, and on recovery it closes it. The job calls:
+The canonical shape is the ready-to-run workflow the installer copies to [`.github/workflows/ss-reliability-smoke-tests.yml`](../../.github/workflows/ss-reliability-smoke-tests.yml). It runs on PRs, pushes to `main` (skipped where [the deploy's run covers them](../architecture/README.md#what-the-outer-loop-leaves-out)), a six-hourly schedule, `deployment_status` events, and `workflow_dispatch` (which is how `ss-cloudflare-deployed.yml` runs it after a Workers Builds deploy); on failure it opens (or updates) a tracking issue, and on recovery it closes it. The job calls:
 
 ```yaml
 - name: Run smoke tests
@@ -243,6 +243,17 @@ slopstopper templates eject playwright.config.js
 ```
 
 The CLI's template resolver prefers `.ss/<filename>` over the bundled version, so edits to the ejected copy take effect immediately.
+
+### Pages checked at once
+
+Smoke, e2e, accessibility and broken-links open several pages in parallel: one per core in CI (`--ci`), where the check is all the runner is doing, and Playwright's default of half the cores on your machine. `reliability.workers` in `.slopstopper.yml` sets it, as a count or a share of the cores:
+
+```yaml
+reliability:
+  workers: 1        # or 2, or 50%
+```
+
+`PLAYWRIGHT_WORKERS` in the environment wins over the key. Set `1` when parallel requests trip a rate limit or a WAF on the audited site. An ejected config under `.ss/` overrides the bundled one, so a copy ejected by an earlier release still says `workers: 1` in CI: delete it, then eject again and re-apply your edits if you still need them.
 
 ### Adding pages to the smoke check
 

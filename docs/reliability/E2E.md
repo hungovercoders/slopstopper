@@ -41,7 +41,7 @@ submit a form) belong in an ejected copy, as
 # Against a running site (any reliability check takes the URL positionally)
 task ss:reliability:e2e -- https://your-site.example.com
 
-# CI mode: retries, HTML report, single worker
+# CI mode: retries, HTML report, a worker per core
 task ss:reliability:e2e -- https://your-site.example.com --ci
 
 # Or via the env var

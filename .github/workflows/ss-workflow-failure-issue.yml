@@ -40,6 +40,13 @@ on:
       - "SlopStopper · Cloudflare Deployed Checks"
     types:
       - completed
+  # The recovery sweep (the `close-recovered` job). Once a day, not after
+  # every green run: a runner started for each passing workflow on main
+  # only to find no issue to close was most of what this workflow did.
+  # Dispatch it by hand to close a recovered workflow's issue sooner.
+  schedule:
+    - cron: '53 8 * * *'
+  workflow_dispatch:
 
 permissions:
   issues: write
@@ -48,9 +55,11 @@ jobs:
   raise-issue:
     # Only act on workflow runs that failed on main
     if: >
+      github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Create or update issue for failed workflow run
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -150,40 +159,66 @@ jobs:
               });
             }
 
-  close-issue:
-    # Close any open workflow-failure issue when the workflow passes on main
-    if: >
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'main'
+  close-recovered:
+    name: Close issues for recovered workflows
+    # The scheduled sweep or a dispatch, never a finished workflow: see `on:`.
+    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      actions: read
     steps:
-      - name: Close issue for recovered workflow
+      - name: Close the issue of each workflow that passes on main again
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const workflowName = context.payload.workflow_run.name;
             const label = 'workflow-failure';
-            const title = `❌ Workflow Failure: ${workflowName}`;
+            const prefix = '❌ Workflow Failure: ';
+            const { owner, repo } = context.repo;
 
             const { data: issues } = await github.rest.issues.listForRepo({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              state: 'open',
-              labels: [label]
+              owner, repo, state: 'open', labels: label, per_page: 100
             });
+            const tracked = issues.filter(issue => !issue.pull_request && issue.title.startsWith(prefix));
+            if (tracked.length === 0) {
+              console.log('No open workflow-failure issue, so nothing to close.');
+              return;
+            }
 
-            const matchingIssues = issues.filter(issue => issue.title === title);
-            for (const issue of matchingIssues) {
+            const { data: { workflows } } = await github.rest.actions.listRepoWorkflows({
+              owner, repo, per_page: 100
+            });
+            // A cancelled or skipped run says nothing about the workflow, and a
+            // pull request from a fork's `main` is not this repo's main.
+            const failed = ['failure', 'timed_out', 'startup_failure'];
+            const isVerdict = (run) =>
+              run.event !== 'pull_request' && (run.conclusion === 'success' || failed.includes(run.conclusion));
+
+            for (const issue of tracked) {
+              const workflowName = issue.title.slice(prefix.length);
+              const workflow = workflows.find(w => w.name === workflowName);
+              if (!workflow) {
+                console.log(`#${issue.number}: no workflow is named "${workflowName}" any more, so it is left for a person to close.`);
+                continue;
+              }
+              const { data: { workflow_runs: runs } } = await github.rest.actions.listWorkflowRuns({
+                owner, repo, workflow_id: workflow.id, branch: 'main', status: 'completed', per_page: 30
+              });
+              const latest = runs.find(isVerdict);
+              if (!latest || latest.conclusion !== 'success') {
+                console.log(`#${issue.number}: ${workflowName} has not passed on main since, so it stays open.`);
+                continue;
+              }
               await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
+                owner, repo,
                 issue_number: issue.number,
-                body: `✅ The **${workflowName}** workflow is now passing on the \`main\` branch. Closing this issue automatically.`
+                body: `✅ The **${workflowName}** workflow is now passing on the \`main\` branch ([run #${latest.id}](${latest.html_url})). Closing this issue automatically.`
               });
               await github.rest.issues.update({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
+                owner, repo,
                 issue_number: issue.number,
                 state: 'closed'
               });
+              console.log(`#${issue.number}: closed, ${workflowName} passes on main again.`);
             }

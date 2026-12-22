@@ -170,7 +170,7 @@ smoke:
   og_image_path: ''
 ```
 
-`--ci` adds retries, a single worker and the HTML report, and is what
+`--ci` adds retries, a worker per core and the HTML report, and is what
 the workflows pass. `SMOKE_PAGES` and `E2E_PAGES` override the lists
 for one run. Assertions specific to your site, a login or a basket,
 belong in an ejected copy of the spec: `slopstopper templates eject
