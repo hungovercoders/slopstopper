@@ -10,6 +10,8 @@ assertion that the served `sitemap.xml` mirrors the reachable site,
 The headline guarantee: **is `sitemap.xml` an accurate, current mirror of
 the reachable site?** A reachable page absent from the sitemap is an
 incompleteness bug; a `<loc>` that 404s is stale drift. Both hard-fail.
+A page is the URL a link lands on after any redirect, under the base URL,
+that does not ask to be left out of search results (`noindex`).
 `llms.txt` is a *curated* map, so its page gaps are advisory by default.
 
 Why the check still matters when a site generates these files at build
@@ -52,7 +54,7 @@ See .slopstopper.yml.example for the canonical schema.
 
 Exit codes:
   0: sitemap present, complete and free of dead entries
-  1: failures detected
+  1: failures detected, including a start page that could not be crawled
   2: the URL is missing, or its scheme is not http/https
 """
 
@@ -60,18 +62,21 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import gzip
+import io
 import os
 import urllib.error
 import urllib.parse
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import NamedTuple
 
 from slopstopper import config, output
 from slopstopper.checks import _http, _report
 from slopstopper.checks._contract import refuse_unsafe_url
 from slopstopper.checks.llms_txt import _extract_links
-from slopstopper.discovery import SITEMAP_NS, _collect_from_urlset
+from slopstopper.discovery import SITEMAP_NS
 
 REPORT_DIR = Path(".ss/reports/sitemap")
 REPORT_JSON = REPORT_DIR / "sitemap-report.json"
@@ -81,6 +86,13 @@ DEFAULT_PATH = "/sitemap.xml"
 DEFAULT_LLMS_PATH = "/llms.txt"
 DEFAULT_MAX_PAGES = 200
 HTML_CONTENT_TYPES = ("text/html", "application/xhtml+xml")
+# The protocol caps a sitemap at 50 MB uncompressed; a `.gz` that unpacks
+# to more than this is not read further.
+MAX_SITEMAP_BYTES = 50 * 1024 * 1024
+_GZIP_MAGIC = b"\x1f\x8b"
+# What a request that got no usable answer raises. An HTTP status
+# (HTTPError) is a URLError.
+_FETCH_ERRORS = (urllib.error.URLError, TimeoutError, ValueError)
 
 # Consumed by `slopstopper emit reliability:sitemap --target pr-comment`.
 # No issue keys: the check's exit code fails the workflow, no
@@ -97,8 +109,8 @@ META = {
 _LABEL = "sitemap check"
 
 
-def _fetch(url: str) -> tuple[int, str, str]:
-    return _http.fetch_text(url, USER_AGENT, label=_LABEL)
+def _fetch(url: str) -> _http.Response:
+    return _http.fetch(url, USER_AGENT, label=_LABEL)
 
 
 def _head_ok(url: str) -> tuple[bool, str]:
@@ -139,6 +151,14 @@ def _ignored(path: str, ignore_paths: list[str]) -> bool:
     return any(fnmatch.fnmatchcase(path, glob) for glob in ignore_paths)
 
 
+def _within_base(base: str, path: str) -> bool:
+    """Whether `path` is part of the site at `base`. For a site served
+    under a sub-path (`https://org.github.io/project/`) the host root and
+    its other projects are someone else's site."""
+    prefix = urllib.parse.urlparse(base).path.rstrip("/")
+    return not prefix or path == prefix or path.startswith(prefix + "/")
+
+
 def _under_test(base: str, path: str) -> str:
     """The URL of a site path on the address under test.
 
@@ -169,21 +189,24 @@ def _rebase(base: str, loc: str) -> str:
 # ── crawl ────────────────────────────────────────────────────────
 
 
-class _HrefCollector(HTMLParser):
+class _PageParser(HTMLParser):
+    """The `<a href>` targets on a page, and its `<meta name="robots">`."""
+
     def __init__(self) -> None:
         super().__init__()
         self.hrefs: list[str] = []
+        self.robots: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag != "a":
-            return
-        for key, value in attrs:
-            if key == "href" and value:
-                self.hrefs.append(value)
+        values = {key: value or "" for key, value in attrs}
+        if tag == "a" and values.get("href"):
+            self.hrefs.append(values["href"])
+        elif tag == "meta" and values.get("name", "").strip().lower() == "robots":
+            self.robots.append(values.get("content", ""))
 
 
 def _extract_hrefs(body: str) -> list[str]:
-    parser = _HrefCollector()
+    parser = _PageParser()
     parser.feed(body)
     return parser.hrefs
 
@@ -192,24 +215,37 @@ def _is_html(ctype: str) -> bool:
     return any(ct in ctype.lower() for ct in HTML_CONTENT_TYPES)
 
 
-def _fetch_html(url: str) -> str | None:
-    """Fetch a URL; return its body iff it is a reachable 200 HTML page."""
+def _fetch_html(url: str) -> _http.Response | None:
+    """Fetch a URL; return the response iff it is a reachable 200 HTML page."""
     try:
-        status, ctype, body = _fetch(url)
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError):
+        response = _fetch(url)
+    except _FETCH_ERRORS:
         return None
-    if status != 200 or not _is_html(ctype):
+    if response.status != 200 or not _is_html(response.content_type):
         return None
-    return body
+    return response
 
 
-def _next_links(base: str, url: str, body: str, visited: set[str], ignore_paths: list[str]) -> list[str]:
-    """Same-origin, non-ignored, unseen `<a href>` targets on a page."""
+def _is_noindex(directives: list[str]) -> bool:
+    """Whether robots directives (a meta tag's content, an `X-Robots-Tag`
+    header) keep the page out of search results. Such a page does not
+    belong in a sitemap, so its absence is not a gap."""
+    words = {word.strip().lower() for value in directives for word in value.split(",")}
+    return bool(words & {"noindex", "none"})
+
+
+def _next_links(base: str, url: str, hrefs: list[str], visited: set[str], ignore_paths: list[str]) -> list[str]:
+    """Unseen `<a href>` targets on the page at `url` that are part of the
+    site: same origin, under the base, not ignored. `url` is where the
+    page was served from after any redirect, which is what a browser
+    resolves its relative links against."""
     out: list[str] = []
-    for href in _extract_hrefs(body):
-        target = urllib.parse.urljoin(url, href)
+    for href in hrefs:
+        target = urllib.parse.urljoin(url, href.strip())
         parsed = urllib.parse.urlparse(target)
         if not _http.is_http_url(target) or not _same_origin(base, target):
+            continue
+        if not _within_base(base, parsed.path or "/"):
             continue
         npath = _normalise_path(parsed.path or "/")
         if npath in visited or _ignored(npath, ignore_paths):
@@ -218,52 +254,96 @@ def _next_links(base: str, url: str, body: str, visited: set[str], ignore_paths:
     return out
 
 
-def _crawl(base: str, max_pages: int, ignore_paths: list[str]) -> tuple[set[str], bool]:
-    """BFS from `/`, following same-origin `<a href>` links.
+class _Crawl(NamedTuple):
+    pages: set[str]
+    """Normalised paths of the indexable HTML pages reached."""
+    capped: bool
+    noindex: set[str]
+    """Pages reached that ask to be left out of search results."""
+    start_ok: bool
+    """Whether the start page itself answered 200 with HTML."""
 
-    Returns (set of normalised HTML page paths, whether max_pages was hit).
+
+def _visit(base: str, url: str) -> tuple[str, list[str], bool] | None:
+    """Fetch one page. Returns (its path, its links, whether it is
+    noindex), or None when it is not an HTML page of this site.
+
+    The path is the one the page was served from. A link to `/latest`
+    that redirects to `/v2/` reaches the page `/v2/`, and that is the
+    entry a sitemap should carry."""
+    response = _fetch_html(url)
+    if response is None:
+        return None
+    final = response.url or url
+    final_path = urllib.parse.urlparse(final).path or "/"
+    if not _same_origin(base, final) or not _within_base(base, final_path):
+        return None
+    parser = _PageParser()
+    parser.feed(response.text)
+    noindex = _is_noindex([*parser.robots, response.headers.get("x-robots-tag", "")])
+    return _normalise_path(final_path), [urllib.parse.urljoin(final, h.strip()) for h in parser.hrefs], noindex
+
+
+def _crawl(base: str, max_pages: int, ignore_paths: list[str]) -> _Crawl:
+    """BFS from `/`, following same-origin `<a href>` links under the base.
+
     Only server-rendered links are seen, so a JS-rendered SPA under-crawls.
     Point the check at built static output for those.
     """
-    queue: list[str] = [urllib.parse.urljoin(base.rstrip("/") + "/", "")]
+    start = urllib.parse.urljoin(base.rstrip("/") + "/", "")
+    queue: list[str] = [start]
     visited: set[str] = set()
     crawled: set[str] = set()
+    noindex: set[str] = set()
+    start_ok = False
 
     while queue:
         url = queue.pop(0)
-        path = _normalise_path(urllib.parse.urlparse(url).path or "/")
-        if path in visited:
+        requested = _normalise_path(urllib.parse.urlparse(url).path or "/")
+        if requested in visited:
             continue
+        visited.add(requested)
+
+        page = _visit(base, url)
+        if page is None:
+            continue
+        path, links, page_noindex = page
+        start_ok = start_ok or url == start
         visited.add(path)
-
-        body = _fetch_html(url)
-        if body is None:
-            continue
-
-        crawled.add(path)
+        if not _ignored(path, ignore_paths):
+            (noindex if page_noindex else crawled).add(path)
         if len(crawled) >= max_pages:
-            return crawled, True
+            return _Crawl(crawled, True, noindex, start_ok)
 
-        queue.extend(_next_links(base, url, body, visited, ignore_paths))
+        queue.extend(_next_links(base, url, links, visited, ignore_paths))
 
-    return crawled, False
+    return _Crawl(crawled, False, noindex, start_ok)
 
 
 # ── sitemap parsing ──────────────────────────────────────────────
 
 
-def _collect_index(base: str, root: ET.Element, seen: set[str]) -> tuple[set[str], str | None]:
+def _collect_index(base: str, root: ET.Element, seen: set[str]) -> tuple[dict[str, str], str | None]:
     """Recurse a `<sitemapindex>` into its child sitemaps over HTTP."""
-    paths: set[str] = set()
+    paths: dict[str, str] = {}
     for sitemap_el in root.findall(f"{SITEMAP_NS}sitemap"):
         loc = sitemap_el.find(f"{SITEMAP_NS}loc")
         if loc is None or not loc.text:
             continue
         child_paths, err = _collect_sitemap(base, _rebase(base, loc.text.strip()), seen)
         if err:
-            return set(), err
-        paths |= child_paths
+            return {}, err
+        paths = {**child_paths, **paths}
     return paths, None
+
+
+def _sitemap_text(response: _http.Response) -> str:
+    """The sitemap's XML. A child sitemap may be served gzipped
+    (`sitemap-0.xml.gz`); the protocol allows it and generators emit it."""
+    if not response.body.startswith(_GZIP_MAGIC):
+        return response.text
+    with gzip.GzipFile(fileobj=io.BytesIO(response.body)) as unpacked:
+        return unpacked.read(MAX_SITEMAP_BYTES).decode("utf-8-sig", errors="replace")
 
 
 def _parse_sitemap_xml(body: str) -> tuple[ET.Element | None, str | None]:
@@ -276,33 +356,54 @@ def _parse_sitemap_xml(body: str) -> tuple[ET.Element | None, str | None]:
         return None, f"invalid sitemap XML: {e}"
 
 
-def _collect_sitemap(base: str, sitemap_url: str, seen: set[str]) -> tuple[set[str], str | None]:
+def _urlset_paths(root: ET.Element) -> dict[str, str]:
+    """`<loc>` paths of a `<urlset>`, keyed by their normalised form.
+
+    The value is the path as the sitemap wrote it. That is the one to
+    request: `/landing/` and `/landing` compare equal, but a host with
+    strict routing answers only the first."""
+    paths: dict[str, str] = {}
+    for url_el in root.findall(f"{SITEMAP_NS}url"):
+        loc = url_el.find(f"{SITEMAP_NS}loc")
+        if loc is None or not loc.text:
+            continue
+        path = urllib.parse.urlparse(loc.text.strip()).path or "/"
+        paths.setdefault(_normalise_path(path), path)
+    return paths
+
+
+def _collect_sitemap(base: str, sitemap_url: str, seen: set[str]) -> tuple[dict[str, str], str | None]:
     """Fetch + parse a sitemap, recursing into index files over HTTP.
 
-    Returns (set of normalised paths, error). The error is a string on an
-    unreachable / invalid sitemap (a hard-fail), else None. Child sitemap
-    URLs are rebased onto the test origin.
+    Returns (normalised path → path as written, error). The error is a
+    string on an unreachable / invalid sitemap (a hard-fail), else None.
+    Child sitemap URLs are rebased onto the test origin.
     """
     if sitemap_url in seen:
-        return set(), None
+        return {}, None
     seen.add(sitemap_url)
+    name = urllib.parse.urlparse(sitemap_url).path
 
     try:
-        status, _ctype, body = _fetch(sitemap_url)
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError) as e:
-        return set(), f"sitemap not reachable: {type(e).__name__}: {e}"
-    if status != 200:
-        return set(), f"HTTP status {status} (expected 200)"
+        response = _fetch(sitemap_url)
+    except _FETCH_ERRORS as e:
+        return {}, f"sitemap not reachable ({name}): {type(e).__name__}: {e}"
+    if response.status != 200:
+        return {}, f"{name}: HTTP status {response.status} (expected 200)"
 
+    try:
+        body = _sitemap_text(response)
+    except (OSError, EOFError) as e:
+        return {}, f"{name}: could not be unpacked as gzip: {e}"
     root, parse_err = _parse_sitemap_xml(body)
     if parse_err:
-        return set(), parse_err
+        return {}, f"{name}: {parse_err}"
 
     if root.tag == f"{SITEMAP_NS}sitemapindex":
         return _collect_index(base, root, seen)
     if root.tag == f"{SITEMAP_NS}urlset":
-        return {_normalise_path(p) for p in _collect_from_urlset(root)}, None
-    return set(), f"unexpected root element {root.tag!r} (expected urlset or sitemapindex)"
+        return _urlset_paths(root), None
+    return {}, f"{name}: unexpected root element {root.tag!r} (expected urlset or sitemapindex)"
 
 
 # ── llms.txt parsing ─────────────────────────────────────────────
@@ -322,14 +423,14 @@ def _llms_paths(base: str, llms_path: str) -> tuple[set[str] | None, str | None]
     """
     url = urllib.parse.urljoin(base.rstrip("/") + "/", llms_path.lstrip("/"))
     try:
-        status, _ctype, body = _fetch(url)
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError) as e:
+        response = _fetch(url)
+    except _FETCH_ERRORS as e:
         return None, f"llms.txt not reachable ({type(e).__name__}), so skipping llms cross-check"
-    if status != 200:
-        return None, f"llms.txt returned HTTP {status}, so skipping llms cross-check"
+    if response.status != 200:
+        return None, f"llms.txt returned HTTP {response.status}, so skipping llms cross-check"
 
     paths: set[str] = set()
-    for link in _extract_links(body):
+    for link in _extract_links(response.text):
         target = urllib.parse.urljoin(url, link)
         parsed = urllib.parse.urlparse(target)
         if not _http.is_http_url(target):
@@ -369,13 +470,16 @@ def _result(
 
 
 def _diff_extra(
-    base: str, extra: set[str], allow_orphans: bool, issues: list[str], notes: list[str]
+    base: str, extra: dict[str, str], allow_orphans: bool, issues: list[str], notes: list[str]
 ) -> tuple[list[dict], list[str]]:
-    """Classify sitemap entries not in the crawl → dead (fail) or orphan (advisory)."""
+    """Classify sitemap entries not in the crawl → dead (fail) or orphan (advisory).
+
+    `extra` maps each entry's normalised path to the path its `<loc>`
+    carries, which is the one probed."""
     dead: list[dict] = []
     orphans: list[str] = []
     for path in sorted(extra):
-        ok, detail = _head_ok(_under_test(base, path))
+        ok, detail = _head_ok(_under_test(base, extra[path]))
         if not ok:
             dead.append({"path": path, "detail": detail})
             issues.append(f"Stale sitemap entry (unreachable {detail}): {path}")
@@ -453,8 +557,16 @@ def _audit(
     issues: list[str] = []
     notes: list[str] = []
 
-    crawled, capped = _crawl(base, max_pages, ignore_paths)
-    if capped:
+    crawl = _crawl(base, max_pages, ignore_paths)
+    crawled = crawl.pages
+    if not crawl.start_ok:
+        # Nothing was compared against the sitemap, so "complete" would be
+        # a verdict on no evidence.
+        issues.append(
+            "The start page did not answer 200 with HTML, so the site could not be crawled "
+            "and the sitemap was not compared against it"
+        )
+    if crawl.capped:
         output.warn(f"Crawl hit max_pages={max_pages}; diff covers the first {len(crawled)} pages only")
         notes.append(f"Crawl capped at max_pages={max_pages}; pages beyond the cap were not checked")
 
@@ -464,14 +576,17 @@ def _audit(
         issues.append(sitemap_err)
         return _result(base, sitemap_url, crawled, 0, issues, notes, [], [], [], [])
 
-    sitemap_paths = {p for p in sitemap_paths if not _ignored(p, ignore_paths)}
+    sitemap_paths = {p: loc for p, loc in sitemap_paths.items() if not _ignored(p, ignore_paths)}
 
     # crawled − sitemap → reachable but unlisted → incompleteness (hard-fail)
-    missing_pages = sorted(crawled - sitemap_paths)
+    missing_pages = sorted(crawled - sitemap_paths.keys())
     for path in missing_pages:
         issues.append(f"Reachable page missing from sitemap.xml: {path}")
 
-    dead_entries, orphan_entries = _diff_extra(base, sitemap_paths - crawled, allow_orphans, issues, notes)
+    for path in sorted(crawl.noindex & sitemap_paths.keys()):
+        notes.append(f"Sitemap lists a page that asks not to be indexed (noindex): {path}")
+    extra = {p: loc for p, loc in sitemap_paths.items() if p not in crawled and p not in crawl.noindex}
+    dead_entries, orphan_entries = _diff_extra(base, extra, allow_orphans, issues, notes)
     llms_gaps = _diff_llms(
         base, llms_path, crawled, llms_ignore_paths, require_llms_complete, issues, notes
     )

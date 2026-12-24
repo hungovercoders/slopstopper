@@ -74,15 +74,23 @@
 <p>The check performs one BFS crawl from <code>/</code> (following same-origin <code>&lt;a href&gt;</code> links), then diffs the reachable page set against the sitemap and, advisorily, against <code>llms.txt</code>.</p>
 <p><strong>Hard-fail (exit 1):</strong></p>
 <ul>
-  <li><code>sitemap.xml</code> is reachable (HTTP 200) and valid XML</li>
+  <li><strong>The start page answers 200 with HTML.</strong> With nothing crawled there is nothing to compare the sitemap against, so the check fails and does not call it complete</li>
+  <li><code>sitemap.xml</code> is reachable (HTTP 200) and valid XML. A child sitemap served gzipped (<code>sitemap-0.xml.gz</code>) is unpacked; an unreadable file is named in the failure</li>
   <li><strong>No reachable page is missing from the sitemap</strong>, the incompleteness guard</li>
-  <li><strong>No sitemap <code>&lt;loc&gt;</code> 404s</strong>, because a dead entry is stale drift</li>
+  <li><strong>No sitemap <code>&lt;loc&gt;</code> 404s</strong>, because a dead entry is stale drift. An entry is requested at the path its <code>&lt;loc&gt;</code> carries, trailing slash included</li>
 </ul>
 <p><strong>Advisory (notes only, unless escalated via config):</strong></p>
 <ul>
   <li><strong>Orphans.</strong> A sitemap entry that resolves (HTTP 200) but nothing internally links to. Escalate with <code>allow_orphans: false</code> / <code>--strict-orphans</code>.</li>
   <li><strong>llms.txt gaps.</strong> A reachable page not listed in <code>llms.txt</code>. <code>llms.txt</code> is a <em>curated</em> map, so this is advisory; escalate with <code>require_llms_complete</code> / <code>--require-llms-complete</code>. Five or more gaps under one section collapse into one note, and <code>llms_ignore_paths</code> leaves a taxonomy or listing section out of this diff without touching its sitemap coverage.</li>
   <li><strong>Crawl cap.</strong> Hitting <code>max_pages</code> is logged and noted (never silent), so a truncated crawl can't masquerade as full coverage.</li>
+  <li><strong>A <code>noindex</code> page in the sitemap.</strong> A page that asks to be left out of search results and is listed anyway is noted.</li>
+</ul>
+<p><strong>What counts as a page:</strong></p>
+<ul>
+  <li><strong>The page a link lands on.</strong> A link that redirects (<code>/latest</code> → <code>/v2/</code>) reaches the page <code>/v2/</code>, and that is the entry the sitemap should carry. A page's relative links are resolved against the URL it was served from after the redirect, as a browser resolves them. A redirect to another origin leaves the site.</li>
+  <li><strong>Pages under the base.</strong> For a site served under a sub-path (<code>https://org.github.io/project/</code>), a link to the host root or to another project is not followed.</li>
+  <li><strong>Pages that want to be indexed.</strong> A page with <code>&lt;meta name="robots" content="noindex"&gt;</code> (or <code>none</code>), or an <code>X-Robots-Tag: noindex</code> header, is not expected in the sitemap. Its links are still followed.</li>
 </ul>
 <blockquote>
 <p><strong>Scope note.</strong> The crawler sees only server-rendered <code>&lt;a href&gt;</code> links, so a JS-rendered SPA will under-crawl. Use <code>ignore_paths</code> / <code>max_pages</code> to bound noisy sections, or point the check at your built static output.</p>

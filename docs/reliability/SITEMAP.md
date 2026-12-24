@@ -8,15 +8,23 @@ The check performs one BFS crawl from `/` (following same-origin `<a href>` link
 
 **Hard-fail (exit 1):**
 
-- `sitemap.xml` is reachable (HTTP 200) and valid XML
+- **The start page answers 200 with HTML.** With nothing crawled there is nothing to compare the sitemap against, so the check fails and does not call it complete
+- `sitemap.xml` is reachable (HTTP 200) and valid XML. A child sitemap served gzipped (`sitemap-0.xml.gz`) is unpacked; an unreadable file is named in the failure
 - **No reachable page is missing from the sitemap**, the incompleteness guard
-- **No sitemap `<loc>` 404s**, because a dead entry is stale drift
+- **No sitemap `<loc>` 404s**, because a dead entry is stale drift. An entry is requested at the path its `<loc>` carries, trailing slash included
 
 **Advisory (notes only, unless escalated via config):**
 
 - **Orphans.** A sitemap entry that resolves (HTTP 200) but nothing internally links to. Escalate with `allow_orphans: false` / `--strict-orphans`.
 - **llms.txt gaps.** A reachable page not listed in `llms.txt`. `llms.txt` is a *curated* map, so this is advisory; escalate with `require_llms_complete` / `--require-llms-complete`. Five or more gaps under one section collapse into one note, and `llms_ignore_paths` leaves a taxonomy or listing section out of this diff without touching its sitemap coverage.
 - **Crawl cap.** Hitting `max_pages` is logged and noted (never silent), so a truncated crawl can't masquerade as full coverage.
+- **A `noindex` page in the sitemap.** A page that asks to be left out of search results and is listed anyway is noted.
+
+**What counts as a page:**
+
+- **The page a link lands on.** A link that redirects (`/latest` → `/v2/`) reaches the page `/v2/`, and that is the entry the sitemap should carry. A page's relative links are resolved against the URL it was served from after the redirect, as a browser resolves them. A redirect to another origin leaves the site.
+- **Pages under the base.** For a site served under a sub-path (`https://org.github.io/project/`), a link to the host root or to another project is not followed.
+- **Pages that want to be indexed.** A page with `<meta name="robots" content="noindex">` (or `none`), or an `X-Robots-Tag: noindex` header, is not expected in the sitemap. Its links are still followed.
 
 > **Scope note.** The crawler sees only server-rendered `<a href>` links, so a JS-rendered SPA will under-crawl. Use `ignore_paths` / `max_pages` to bound noisy sections, or point the check at your built static output.
 
