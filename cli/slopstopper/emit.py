@@ -417,20 +417,19 @@ def _find_existing_issue(labels: list[str], check_name: str | None = None) -> in
     label_args: list[str] = []
     for lbl in labels:
         label_args += ["--label", lbl]
-    unmarked: int | None = None
-    for item in _list_open_issues(*label_args, "--limit", "100", "--json", "number,body"):
-        number, body = item.get("number"), item.get("body") or ""
-        if not isinstance(number, int):
-            continue
-        if marker and marker in body:
+    labelled = _numbered(_list_open_issues(*label_args, "--limit", "100", "--json", "number,body"))
+    if not marker:
+        return labelled[0][0] if labelled else None
+    everything = _numbered(_list_open_issues("--limit", "100", "--json", "number,body"))
+    for number, body in labelled + everything:
+        if marker in body:
             return number
-        if unmarked is None and not (marker and _CHECK_MARKER.search(body)):
-            unmarked = number
-    if marker:
-        for item in _list_open_issues("--limit", "100", "--json", "number,body"):
-            if isinstance(item.get("number"), int) and marker in (item.get("body") or ""):
-                return item["number"]
-    return unmarked
+    return next((number for number, body in labelled if not _CHECK_MARKER.search(body)), None)
+
+
+def _numbered(items: list[dict]) -> list[tuple[int, str]]:
+    """(number, body) for each listed issue that has a number."""
+    return [(item["number"], item.get("body") or "") for item in items if isinstance(item.get("number"), int)]
 
 
 _LABEL_COLOR = "5319e7"
