@@ -24,11 +24,13 @@ reaching into this module. Every check uses `DEFAULT_TIMEOUT`.
 
 from __future__ import annotations
 
+import contextlib
 import functools
+import http.client
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, Iterator, NamedTuple
 
 ALLOWED_SCHEMES = ("http", "https")
 DEFAULT_TIMEOUT = 15
@@ -49,6 +51,44 @@ def require_safe_url(url: str, label: str = "slopstopper") -> None:
         raise ValueError(
             f"{label} refuses scheme {scheme!r} (only http/https allowed). url={url!r}"
         )
+
+
+# What a path, query or fragment may carry as it stands: the unreserved and
+# reserved characters, and `%` so an escape already there is left alone.
+_URL_SAFE = "/%:@!$&'()*+,;=~-._?#[]"
+
+
+def request_url(url: str) -> str:
+    """`url` as it can be sent: a space, a control character or a non-ASCII
+    letter in the path or query is percent-encoded, as a browser encodes a
+    link written `<a href="my page.html">`. Sent raw, `http.client` refuses
+    the request line and the check dies on a page that works for visitors."""
+    parts = urllib.parse.urlsplit(url)
+    return urllib.parse.urlunsplit(
+        parts._replace(
+            path=urllib.parse.quote(parts.path, safe=_URL_SAFE),
+            query=urllib.parse.quote(parts.query, safe=_URL_SAFE),
+            fragment="",
+        )
+    )
+
+
+@contextlib.contextmanager
+def transport_errors() -> Iterator[None]:
+    """Report a request that broke below HTTP as a `URLError`.
+
+    `http.client` raises its own exceptions for a response cut short or a
+    URL it will not send, and a connection reset during a read is a bare
+    `OSError`. None of them is a `URLError`, so they passed every handler
+    the checks have and ended the run with a traceback. An HTTP status, a
+    `URLError` and a timeout pass through unchanged.
+    """
+    try:
+        yield
+    except (urllib.error.URLError, TimeoutError):
+        raise
+    except (http.client.HTTPException, OSError) as e:
+        raise urllib.error.URLError(f"{type(e).__name__}: {e}") from e
 
 
 class _GuardedRedirects(urllib.request.HTTPRedirectHandler):
@@ -88,7 +128,8 @@ def _send(req: urllib.request.Request, timeout: int, label: str) -> Any:
     """Open an already-guarded request, re-guarding every redirect hop."""
     # The scheme is guarded on the first hop and on every redirect.
     # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-    return _opener(label).open(req, timeout=timeout)  # nosec B310
+    with transport_errors():
+        return _opener(label).open(req, timeout=timeout)  # nosec B310
 
 
 def open_url(
@@ -109,25 +150,49 @@ def open_url(
     """
     require_safe_url(url, label)
     request_headers = {"User-Agent": user_agent, **(headers or {})}
-    req = urllib.request.Request(url, headers=request_headers, method=method)
+    req = urllib.request.Request(request_url(url), headers=request_headers, method=method)
     return _send(req, timeout, label)
+
+
+class Response(NamedTuple):
+    """A fetched body with what a caller needs to interpret it."""
+
+    status: int
+    content_type: str
+    body: bytes
+    url: str
+    """Where the body came from: the URL the last redirect led to."""
+    headers: dict[str, str]
+
+    @property
+    def text(self) -> str:
+        """The body as text. A leading UTF-8 byte-order mark is dropped, as
+        crawlers and browsers drop it. Left in, it sits on the first line
+        and hides it: a robots.txt `User-agent` or an llms.txt title would
+        not be recognised."""
+        return self.body.decode("utf-8-sig", errors="replace")
+
+
+def fetch(
+    url: str, user_agent: str, *, timeout: int = DEFAULT_TIMEOUT, label: str = "slopstopper"
+) -> Response:
+    """GET the URL, following redirects. 4xx/5xx raise HTTPError."""
+    with open_url(url, user_agent, timeout=timeout, label=label) as resp, transport_errors():
+        return Response(
+            resp.status,
+            resp.headers.get("Content-Type", ""),
+            resp.read(),
+            resp.geturl(),
+            {key.lower(): value for key, value in resp.headers.items()},
+        )
 
 
 def fetch_text(
     url: str, user_agent: str, *, timeout: int = DEFAULT_TIMEOUT, label: str = "slopstopper"
 ) -> tuple[int, str, str]:
-    """GET the URL. Returns (status, content_type, body). 4xx/5xx raise HTTPError.
-
-    A leading UTF-8 byte-order mark is dropped, as crawlers and browsers
-    drop it. Left in, it sits on the first line and hides it: a robots.txt
-    `User-agent` or an llms.txt title would not be recognised.
-    """
-    with open_url(url, user_agent, timeout=timeout, label=label) as resp:
-        return (
-            resp.status,
-            resp.headers.get("Content-Type", ""),
-            resp.read().decode("utf-8-sig", errors="replace"),
-        )
+    """GET the URL. Returns (status, content_type, body). 4xx/5xx raise HTTPError."""
+    response = fetch(url, user_agent, timeout=timeout, label=label)
+    return response.status, response.content_type, response.text
 
 
 def head_ok(
@@ -167,11 +232,11 @@ def probe(
     than http/https raises ValueError before any request.
     """
     require_safe_url(url, label)
-    req = urllib.request.Request(url, headers={"User-Agent": user_agent}, method="GET")
+    req = urllib.request.Request(request_url(url), headers={"User-Agent": user_agent}, method="GET")
     try:
         # The scheme is guarded above and no redirect is followed.
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-        with _PROBE_OPENER.open(req, timeout=timeout) as resp:  # nosec B310
+        with transport_errors(), _PROBE_OPENER.open(req, timeout=timeout) as resp:  # nosec B310
             return resp.status, dict(resp.headers.items())
     except urllib.error.HTTPError as e:
         with e:

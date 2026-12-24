@@ -48,6 +48,9 @@ class _FakeResponse:
     def read(self):
         return self._body
 
+    def geturl(self):
+        return "http://final.example/"
+
     def __enter__(self):
         return self
 
