@@ -541,8 +541,8 @@ def _discover_pages() -> str | None:
 
 def _resolve_pages(parsed_pages: str | None) -> list[str]:
     """Pick the pages list using flag → env → discovery → default order."""
-    raw = parsed_pages or os.environ.get("SEO_PAGES")
-    if raw is None:
+    raw = parsed_pages or os.environ.get("SEO_PAGES", "").strip()
+    if not raw:  # unset, or set to "" by a workflow whose discovery step was skipped
         raw = _discover_pages()
     if not raw:
         return ["/"]

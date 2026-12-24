@@ -6,7 +6,7 @@ const targetUrl =
   process.env.BASE_URL ||
   'http://localhost:8080';
 
-const pagesToScan = (process.env.BROKEN_LINKS_PAGES ?? '/')
+const pagesToScan = (process.env.BROKEN_LINKS_PAGES || '/')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);

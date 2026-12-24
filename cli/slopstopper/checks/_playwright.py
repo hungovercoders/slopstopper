@@ -165,6 +165,18 @@ def base_env(check: Check, url: str, ci_mode: bool) -> dict[str, str]:
     return env
 
 
+def default_pages(env: dict[str, str], name: str, pages: str | None) -> None:
+    """Set the spec's `<CHECK>_PAGES` unless the caller gave one.
+
+    An empty value is not one. A workflow step that writes
+    `X_PAGES: ${{ env.X_PAGES }}` sets it to "" whenever the step that
+    fills it was skipped, and the spec then has no page to open: the
+    check audited nothing, and said "No tests found".
+    """
+    if not env.get(name, "").strip() and pages:
+        env[name] = pages
+
+
 def build_cmd(config: Path, spec: Path, ci_mode: bool) -> list[str]:
     # `json` feeds `_contract.playwright_ran`: Playwright exits 1 both when
     # tests failed and when they never ran, and only the report can tell.

@@ -84,7 +84,7 @@ META = {
 def _build_env(url: str, ci_mode: bool) -> dict[str, str]:
     env = _playwright.base_env(CHECK, url, ci_mode)
     env.setdefault("SMOKE_OG_IMAGE_PATH", str(config.get("smoke.og_image_path", "/og-image.png")))
-    env.setdefault("SMOKE_PAGES", discovery.configured_pages_csv("smoke"))
+    _playwright.default_pages(env, "SMOKE_PAGES", discovery.configured_pages_csv("smoke"))
     env.setdefault("SMOKE_CONSOLE_ERRORS", "1" if config.get_bool("smoke.console_errors", True) else "0")
     privacy_url = privacy.page_url()
     if privacy_url:

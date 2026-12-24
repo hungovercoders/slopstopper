@@ -48,7 +48,7 @@ function pageUrl(path: string): string {
   return new URL(path.replace(/^\/+/, ''), base).href;
 }
 
-const pagesToAudit = (process.env.ACCESSIBILITY_PAGES ?? '/')
+const pagesToAudit = (process.env.ACCESSIBILITY_PAGES || '/')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean)

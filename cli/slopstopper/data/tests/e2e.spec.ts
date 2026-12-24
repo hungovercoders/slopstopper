@@ -44,7 +44,7 @@ const targetUrl =
   process.env.BASE_URL ||
   'http://localhost:8080';
 
-const startPaths = (process.env.E2E_PAGES ?? '/')
+const startPaths = (process.env.E2E_PAGES || '/')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);

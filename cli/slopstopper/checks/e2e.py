@@ -97,7 +97,7 @@ def _max_links() -> int:
 
 def _build_env(url: str, ci_mode: bool) -> dict[str, str]:
     env = _playwright.base_env(CHECK, url, ci_mode)
-    env.setdefault("E2E_PAGES", discovery.configured_pages_csv("e2e"))
+    _playwright.default_pages(env, "E2E_PAGES", discovery.configured_pages_csv("e2e"))
     env.setdefault("E2E_MAX_LINKS", str(_max_links()))
     return env
 

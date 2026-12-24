@@ -40,7 +40,7 @@ function pageUrl(path: string): string {
   return new URL(path.replace(/^\/+/, ''), base).href;
 }
 
-const pagesToCheck = (process.env.SMOKE_PAGES ?? '/')
+const pagesToCheck = (process.env.SMOKE_PAGES || '/')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
