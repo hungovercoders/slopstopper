@@ -27,7 +27,9 @@ import { test, expect, type Page } from '@playwright/test';
  * `slopstopper templates eject tests/e2e.spec.ts`, then edit `.ss/tests/e2e.spec.ts`.
  *
  * Configuration:
- *   E2E_TEST_URL   base URL (falls back to SMOKE_TEST_URL / BASE_URL / localhost:8080)
+ *   E2E_TEST_URL   base URL. The CLI sets it and requires a URL; the SMOKE_TEST_URL /
+ *                  BASE_URL / localhost:8080 fallbacks below apply only when Playwright
+ *                  runs this spec directly
  *   E2E_PAGES      comma-separated start paths, default '/'
  *   E2E_MAX_LINKS  nav links followed per start path, default 25
  *

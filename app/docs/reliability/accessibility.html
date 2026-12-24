@@ -88,7 +88,7 @@ ACCESSIBILITY_TEST_URL=https://your-site.example.com task ss:reliability:accessi
 <div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
   <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
   <tbody>
-    <tr><td><code>ACCESSIBILITY_TEST_URL</code></td><td><em>(falls back to <code>SMOKE_TEST_URL</code> / <code>BASE_URL</code> / <code>localhost:8080</code>)</em></td><td>Base URL to audit</td></tr>
+    <tr><td><code>ACCESSIBILITY_TEST_URL</code></td><td><em>(falls back to <code>SMOKE_TEST_URL</code>; required unless the URL is passed as an argument)</em></td><td>Base URL to audit</td></tr>
     <tr><td><code>ACCESSIBILITY_PAGES</code></td><td><code>/</code></td><td>Comma-separated paths to audit, e.g. <code>/,/features.html,/tools.html</code></td></tr>
     <tr><td><code>ACCESSIBILITY_IMPACT</code></td><td><code>serious</code></td><td>Minimum <a href="https://github.com/dequelabs/axe-core/blob/develop/doc/API.md#axe-core-tags" rel="noopener noreferrer">axe impact level</a> to flag: <code>critical</code>, <code>serious</code>, <code>moderate</code>, <code>minor</code></td></tr>
     <tr><td><code>ACCESSIBILITY_THRESHOLD</code></td><td><code>0</code></td><td>Maximum violations allowed before the check fails</td></tr>

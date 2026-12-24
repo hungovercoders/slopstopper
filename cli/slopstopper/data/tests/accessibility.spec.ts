@@ -7,7 +7,9 @@ import AxeBuilder from '@axe-core/playwright';
  * Uses axe-core to audit pages for WCAG 2.1 AA violations.
  *
  * Configuration:
- *   ACCESSIBILITY_TEST_URL  - Base URL to audit (falls back to SMOKE_TEST_URL / BASE_URL / localhost)
+ *   ACCESSIBILITY_TEST_URL  - Base URL to audit. The CLI sets it and requires a URL; the
+ *                             SMOKE_TEST_URL / BASE_URL / localhost fallbacks below apply only
+ *                             when Playwright runs this spec directly
  *   ACCESSIBILITY_PAGES     - Comma-separated list of paths to audit (default: '/')
  *                             e.g. '/,/features.html,/tools.html'
  *   ACCESSIBILITY_THRESHOLD - Maximum allowed violations before failing (default: 0)

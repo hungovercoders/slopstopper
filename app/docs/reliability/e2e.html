@@ -99,7 +99,7 @@ e2e:
 <div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
   <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
   <tbody>
-    <tr><td><code>E2E_TEST_URL</code></td><td><em>(falls back to <code>SMOKE_TEST_URL</code> / <code>BASE_URL</code> / <code>localhost:8080</code>)</em></td><td>Base URL to walk</td></tr>
+    <tr><td><code>E2E_TEST_URL</code></td><td><em>(none; required unless the URL is passed as an argument)</em></td><td>Base URL to walk</td></tr>
     <tr><td><code>E2E_PAGES</code></td><td><code>pages.e2e</code>, else <code>/</code></td><td>Comma-separated start paths. In CI the workflow sets it from <code>slopstopper discover e2e</code>, so <code>reliability.coverage.*</code> (sitemap or changed files) applies here as to the other page-walking checks</td></tr>
     <tr><td><code>E2E_MAX_LINKS</code></td><td><code>e2e.max_links</code>, else <code>25</code></td><td>Nav links followed per start path; also caps the <code>&lt;details&gt;</code> toggled</td></tr>
   </tbody>

@@ -65,15 +65,23 @@ REPORT_MD = REPORT_DIR / "cwv-report.md"
 LHCI_DIR = Path(".lighthouseci")
 HTML_DIR = REPORT_DIR / "lighthouse"
 
-# The threshold table is kept in lockstep with `.ss/lighthouserc.json`'s
-# `assertions` block so the rendered table reflects what lhci actually
-# enforced. If you tune the lhci config, mirror the change here.
+# The bundled config's limits, as (label, limit as text, limit, direction).
+# The report's table uses the limits of the config the run resolved (see
+# `_thresholds`); these stand in when that config cannot be read.
 THRESHOLDS = {
     "performance": ("Performance score", "≥ 70", 70, "min"),
     "lcp":         ("LCP", "≤ 4 s",    4000, "max"),
     "tbt":         ("TBT", "≤ 600 ms",  600, "max"),
     "cls":         ("CLS", "≤ 0.25",  0.25, "max"),
 }
+# Where each row's limit lives in a lighthouserc `assertions` block.
+_ASSERTION_KEYS = {
+    "performance": ("categories:performance", "minScore"),
+    "lcp": ("largest-contentful-paint", "maxNumericValue"),
+    "tbt": ("total-blocking-time", "maxNumericValue"),
+    "cls": ("cumulative-layout-shift", "maxNumericValue"),
+}
+ASSERTION_RESULTS = LHCI_DIR / "assertion-results.json"
 
 # Consumed by `slopstopper emit reliability:cwv --target pr-comment|issue`.
 # Discriminator `🚦 Core Web Vitals` matches the pre-flip github-script
@@ -153,11 +161,96 @@ def _run_lhci(cmd: list[str]) -> tuple[int, str]:
 # ── lhci JSON parsing + report rendering ─────────────────────────
 
 
+def _lhr_paths() -> list[Path]:
+    return sorted(LHCI_DIR.glob("lhr-*.json")) if LHCI_DIR.exists() else []
+
+
 def _latest_lhr_json() -> Path | None:
-    if not LHCI_DIR.exists():
-        return None
-    reports = sorted(LHCI_DIR.glob("lhr-*.json"))
+    reports = _lhr_paths()
     return reports[-1] if reports else None
+
+
+def _limit_text(metric: str, limit: float) -> str:
+    if metric == "performance":
+        return f"≥ {limit:g}"
+    if metric == "lcp":
+        return f"≤ {limit / 1000:g} s"
+    if metric == "tbt":
+        return f"≤ {limit:g} ms"
+    return f"≤ {limit:g}"
+
+
+def _configured_limit(assertions: dict, metric: str) -> float | None:
+    """The limit a lighthouserc `assertions` block sets for a table row, or
+    None when it asserts nothing there (absent, or switched `off`)."""
+    key, option = _ASSERTION_KEYS[metric]
+    rule = assertions.get(key)
+    if not isinstance(rule, list) or len(rule) < 2 or rule[0] == "off" or not isinstance(rule[1], dict):
+        return None
+    limit = rule[1].get(option)
+    if not isinstance(limit, (int, float)) or isinstance(limit, bool):
+        return None
+    return limit * 100 if metric == "performance" else limit
+
+
+def _thresholds(config_path: Path | None) -> dict:
+    """The table's limits, read from the config lhci ran with, so an
+    ejected `.ss/lighthouserc.json` with its own budgets is reported
+    against those. A row the config does not assert has no limit. A
+    config that is not readable JSON leaves the bundled limits."""
+    if config_path is None:
+        return THRESHOLDS
+    try:
+        assertions = json.loads(config_path.read_text())["ci"]["assert"]["assertions"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return THRESHOLDS
+    if not isinstance(assertions, dict):
+        return THRESHOLDS
+    table = {}
+    for metric, (label, _text, _limit, direction) in THRESHOLDS.items():
+        limit = _configured_limit(assertions, metric)
+        table[metric] = (label, _limit_text(metric, limit) if limit is not None else "not asserted", limit, direction)
+    return table
+
+
+def _assertion_failures() -> list[dict]:
+    """What lhci's assertions found wrong in this run, from the file it
+    writes beside the results. The table covers four metrics; the config
+    asserts more (`categories:seo`, anything an ejected config adds), and
+    a run can fail on those alone."""
+    try:
+        results = json.loads(ASSERTION_RESULTS.read_text())
+    except (OSError, ValueError):
+        return []
+    if not isinstance(results, list):
+        return []
+    return [r for r in results if isinstance(r, dict) and not r.get("passed", False)]
+
+
+def _failure_rows(failures: list[dict]) -> list[str]:
+    rows = []
+    for failure in failures:
+        audit = str(failure.get("auditId", "?"))
+        if failure.get("auditProperty"):
+            audit += f".{failure['auditProperty']}"
+        level = "" if failure.get("level", "error") == "error" else " (warning, does not fail the check)"
+        expected = f"{failure.get('operator', '')} {failure.get('expected', '?')}".strip()
+        rows.append(f"| `{audit}` {failure.get('name', '')}{level} | {expected} | {failure.get('actual', '?')} |")
+    return rows
+
+
+def _best_of(runs: list[dict[str, float | None]]) -> dict[str, float | None]:
+    """One value per metric across the runs: the best, which is what lhci's
+    default (optimistic) aggregation asserts on. The last run alone can
+    show a miss the check did not fail on."""
+    best: dict[str, float | None] = {}
+    for metric in ("performance", "lcp", "tbt", "cls", "fcp"):
+        values = [run[metric] for run in runs if run.get(metric) is not None]
+        if not values:
+            best[metric] = None
+        else:
+            best[metric] = max(values) if metric == "performance" else min(values)
+    return best
 
 
 def _extract_metrics(lhr: dict) -> dict[str, float | None]:
@@ -191,11 +284,18 @@ def _format_value(metric: str, value: float | None) -> str:
     return f"{int(round(value))} ms"
 
 
-def _passes(metric: str, value: float | None) -> bool | None:
+def _passes(metric: str, value: float | None, thresholds: dict | None = None) -> bool | None:
+    """Whether the value is within the limit; None when there is no value."""
     if value is None:
         return None
-    _, _, threshold, direction = THRESHOLDS[metric]
+    _, _, threshold, direction = (thresholds or THRESHOLDS)[metric]
     return value >= threshold if direction == "min" else value <= threshold
+
+
+def _metric_cell(metric: str, value: float | None, thresholds: dict) -> str:
+    if thresholds[metric][2] is None:
+        return _format_value(metric, value)
+    return f"{_icon(_passes(metric, value, thresholds))} {_format_value(metric, value)}"
 
 
 def _icon(passed: bool | None) -> str:
@@ -215,7 +315,10 @@ def _build_report_md(
     metrics: dict[str, float | None],
     report_url: str | None,
     overall_pass: bool,
+    thresholds: dict | None = None,
+    failures: list[dict] | None = None,
 ) -> str:
+    thresholds = thresholds or THRESHOLDS
     status = "✅ PASSED" if overall_pass else "❌ FAILED"
     lines: list[str] = [
         f"## 🚦 Core Web Vitals {status}",
@@ -225,12 +328,13 @@ def _build_report_md(
         "| Metric | Threshold | Status |",
         "|--------|-----------|--------|",
     ]
-    for key, (label, threshold_str, _, _) in THRESHOLDS.items():
-        value = metrics.get(key)
-        lines.append(
-            f"| {label} | {threshold_str} | {_icon(_passes(key, value))} {_format_value(key, value)} |"
-        )
+    for key, (label, threshold_str, _, _) in thresholds.items():
+        lines.append(f"| {label} | {threshold_str} | {_metric_cell(key, metrics.get(key), thresholds)} |")
     lines.append("")
+    if failures:
+        lines += ["### What the assertions found", "", "| Assertion | Expected | Actual |", "|---|---|---|"]
+        lines += _failure_rows(failures)
+        lines.append("")
     if report_url:
         lines.append(f"[📊 Full Lighthouse Report]({report_url})")
     else:
@@ -248,28 +352,45 @@ def _build_report_md(
     return "\n".join(lines)
 
 
-def _write_report(url: str, output: str, lhci_exit: int) -> None:
-    """Parse the latest lhr-*.json + lhci stdout, and write the markdown report."""
+def _write_report(url: str, output: str, lhci_exit: int, config_path: Path | None = None) -> None:
+    """Write the markdown report from this run's Lighthouse results, lhci's
+    assertion results and its stdout. `lhci_exit` is the check's exit
+    code: 0 passed, 1 failed an assertion, anything else did not run."""
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    lhr_path = _latest_lhr_json()
-    if lhr_path is None:
+    if lhci_exit not in (0, 1):
+        REPORT_MD.write_text(
+            "## 🚦 Core Web Vitals ⚠️ DID NOT RUN\n\n"
+            f"**URL audited:** {url}\n\n"
+            "Lighthouse CI did not get as far as auditing the page (no browser, a config error, "
+            "or the URL did not answer). The step's log has its output.\n"
+        )
+        return
+    paths = _lhr_paths()
+    if not paths:
         REPORT_MD.write_text(
             "## 🚦 Core Web Vitals ⚠️ NO REPORT\n\n"
             "Lighthouse CI did not produce a report JSON under `.lighthouseci/`. "
             "Check the lhci output above for the cause.\n"
         )
         return
-    try:
-        lhr = json.loads(lhr_path.read_text())
-    except (OSError, json.JSONDecodeError) as e:
-        REPORT_MD.write_text(
-            f"## 🚦 Core Web Vitals ⚠️ PARSE ERROR\n\nCould not parse {lhr_path}: {e}\n"
-        )
-        return
-    metrics = _extract_metrics(lhr)
-    report_url = _extract_report_url(output)
+    runs: list[dict[str, float | None]] = []
+    for lhr_path in paths:
+        try:
+            runs.append(_extract_metrics(json.loads(lhr_path.read_text())))
+        except (OSError, json.JSONDecodeError) as e:
+            REPORT_MD.write_text(
+                f"## 🚦 Core Web Vitals ⚠️ PARSE ERROR\n\nCould not parse {lhr_path}: {e}\n"
+            )
+            return
     REPORT_MD.write_text(
-        _build_report_md(url, metrics, report_url, overall_pass=lhci_exit == 0)
+        _build_report_md(
+            url,
+            _best_of(runs),
+            _extract_report_url(output),
+            overall_pass=lhci_exit == 0,
+            thresholds=_thresholds(config_path),
+            failures=_assertion_failures(),
+        )
     )
 
 
@@ -301,12 +422,13 @@ def run(args: list[str] | None = None) -> int:
     cmd = _build_cmd(url, str(config_path), config.get_bool("reliability.cwv.public_report"))
     started = time.time()
     rc, captured = _run_lhci(cmd)
-    _write_report(url, captured, rc)
-    output.footer(REPORT_DIR, [REPORT_MD.name])
     # lhci exits 1 both when an assertion failed (a verdict on the site) and
     # when Chrome never launched or collection aborted. Only the first
     # leaves a Lighthouse result written during this run.
-    return runner_exit(rc, ran=_audited_since(started))
+    code = runner_exit(rc, ran=_audited_since(started))
+    _write_report(url, captured, code, config_path)
+    output.footer(REPORT_DIR, [REPORT_MD.name])
+    return code
 
 
 def _audited_since(started: float) -> bool:

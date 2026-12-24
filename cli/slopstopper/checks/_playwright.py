@@ -177,6 +177,12 @@ def build_cmd(config: Path, spec: Path, ci_mode: bool) -> list[str]:
     ]
 
 
+DID_NOT_RUN_HINT = (
+    "Playwright did not get as far as a verdict on the site: no browser installed, a config "
+    "error, or no tests found. The step's log has its output; this says nothing about the site."
+)
+
+
 def write_summary(
     report_dir: Path,
     md_path: Path,
@@ -188,14 +194,17 @@ def write_summary(
     """A minimal markdown summary consumable by `slopstopper emit`.
 
     Playwright's HTML report at `playwright-report/` is the source of
-    truth for failure detail; this just summarises pass/fail, points at
-    it, and links the workflow run when there is one.
+    truth for failure detail; this just summarises the outcome, points at
+    it, and links the workflow run when there is one. `exit_code` is the
+    check's own: 0 passed, 1 failed, anything else did not run. A run
+    that never reached the site says so, where it used to carry the
+    failure hint ("Broken links detected") for a site nobody looked at.
     """
     report_dir.mkdir(parents=True, exist_ok=True)
-    status = "✅ PASSED" if exit_code == 0 else "❌ FAILED"
+    status = {0: "✅ PASSED", 1: "❌ FAILED"}.get(exit_code, "⚠️ DID NOT RUN")
     lines = [title, "", f"**Status:** {status}", f"**Target:** `{url}`"]
     if exit_code != 0:
-        lines += ["", failure_hint]
+        lines += ["", failure_hint if exit_code == 1 else DID_NOT_RUN_HINT]
         run_url = _report.gha_run_url()  # looked up at call time, so patching _report works
         if run_url:
             lines += ["", f"[View the workflow run]({run_url})"]
@@ -243,8 +252,9 @@ def run_check(
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     check.playwright_json.unlink(missing_ok=True)
     result = subprocess.run(cmd, env=env, check=False)
-    write_summary(REPORT_DIR, check.report_md, check.title, result.returncode, url, check.failure_hint)
-    # Playwright's own exit code is kept in the report. It exits 1 both when
-    # tests failed (a verdict on the site) and when they never ran (bad
-    # config, no browser): the JSON report tells the two apart.
-    return runner_exit(result.returncode, ran=playwright_ran(check.playwright_json))
+    # Playwright exits 1 both when tests failed (a verdict on the site) and
+    # when they never ran (bad config, no browser): the JSON report tells
+    # the two apart, and the summary is written from that verdict.
+    code = runner_exit(result.returncode, ran=playwright_ran(check.playwright_json))
+    write_summary(REPORT_DIR, check.report_md, check.title, code, url, check.failure_hint)
+    return code

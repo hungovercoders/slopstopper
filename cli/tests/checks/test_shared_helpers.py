@@ -211,6 +211,18 @@ def test_write_summary_pass_and_fail(tmp_path, monkeypatch):
     assert "❌ FAILED" in text and "it broke" in text and "https://gh/run/1" in text
 
 
+def test_write_summary_says_did_not_run_when_the_check_could_not_run(tmp_path, monkeypatch):
+    """With no browser installed the report said "❌ FAILED" and carried the
+    check's failure hint ("Broken links detected") for a site nobody had
+    looked at."""
+    monkeypatch.setattr(_report, "gha_run_url", lambda: None)
+    md = tmp_path / "r" / "x.md"
+    _playwright.write_summary(tmp_path / "r", md, "## Broken links", 2, "https://x", "Broken links detected.")
+    text = md.read_text()
+    assert "DID NOT RUN" in text and "FAILED" not in text
+    assert "Broken links detected." not in text
+
+
 # ── redirects are guarded too ────────────────────────────────────
 
 
