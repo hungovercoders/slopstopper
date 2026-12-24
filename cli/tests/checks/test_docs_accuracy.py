@@ -492,3 +492,113 @@ def test_extra_files_of_an_unscanned_type_are_reported_not_dropped(capsys):
     docs_accuracy._collect_extra_issues([Path("site/a.mdx"), Path("site/b.txt")], set(), set())
     out = capsys.readouterr().out
     assert "2 file(s) matched" in out and "only .md and .html are scanned" in out
+
+
+# ── references the check used to skip ────────────────────────────
+
+
+@pytest.fixture
+def git_repo(isolated_cwd):
+    subprocess.run(["git", "init", "-q"], cwd=isolated_cwd, check=True)
+    return isolated_cwd
+
+
+def _file_refs(body: str) -> list[str]:
+    md = Path("docs/a.md")
+    _write(md, body)
+    return [i["message"].split("`")[1] for i in docs_accuracy._check_source_file_references(md)]
+
+
+def test_a_stale_path_is_reported_whatever_the_next_sentence_says(git_repo):
+    """"format" within 250 characters suppressed the reference, as did
+    `naming` and `generat*`: a quarter of this repo's own references sat
+    in such a window."""
+    assert _file_refs("The report format is JSON. The entry point is `src/removed_thing.py`.\n") == ["src/removed_thing.py"]
+    assert _file_refs("Reports are generated nightly.\n\nThe naming is fixed. See `src/removed_thing.py`.\n") == ["src/removed_thing.py"]
+
+
+@pytest.mark.parametrize("body", [
+    "For example, `something.py` could be created.\n",
+    "Split it into focused files, e.g. `auth.py` and `billing.py`.\n",
+    "Add them here as individual files. Examples:\n\n- `incident-response.md`, steps for an outage\n- `rollback.md`, how to roll back\n",
+    "| Add a doc | Create a `NEW_TOPIC.md` beside it |\n",
+])
+def test_a_path_named_as_an_example_in_its_own_sentence_is_not_reported(git_repo, body):
+    assert _file_refs(body) == []
+
+
+def test_an_example_in_one_table_cell_does_not_excuse_the_next(git_repo):
+    assert _file_refs("| e.g. a runbook | the entry point is `src/removed_thing.py` |\n") == ["src/removed_thing.py"]
+
+
+@pytest.mark.parametrize("ref", ["src/removed_thing.ts", "cmd/removed.go", "src/removed.rs", "web/Removed.tsx", "app/Removed.java"])
+def test_source_files_in_other_languages_are_checked(git_repo, ref):
+    assert _file_refs(f"The entry point is `{ref}`.\n") == [ref]
+
+
+def test_a_name_starting_with_http_is_a_file_not_a_url(git_repo):
+    assert _file_refs("The client lives in `http_client_gone.py`.\n") == ["http_client_gone.py"]
+    assert _file_refs("Fetch `https://example.com/setup.sh` first.\n") == []
+
+
+def test_a_path_git_ignores_is_not_reported(git_repo):
+    """A report or a build output is in no checkout; the doc that names it
+    is not stale. Locally the file often exists, so only CI failed."""
+    Path(".gitignore").write_text(".ss/reports/\ndist/\n")
+    assert _file_refs("It writes `.ss/reports/seo/seo-report.md` and `dist/bundle.js`; see `src/removed.py`.\n") == ["src/removed.py"]
+
+
+def _link_issues(body: str, path: str = "docs/a.md") -> list[str]:
+    md = Path(path)
+    _write(md, body)
+    return [i["message"] for i in docs_accuracy._check_broken_links(md)]
+
+
+def test_a_dead_link_into_a_monorepo_packages_directory_is_reported(isolated_cwd):
+    """Any path through `packages`, `actions`, `projects`, `releases`… was
+    skipped as a GitHub web page, so these links were never checked."""
+    _write(Path("packages/core/README.md"), "# core\n")
+    _write(Path(".github/actions/setup/action.yml"), "name: setup\n")
+    assert _link_issues("[core](../packages/core/README.md) [setup](../.github/actions/setup/action.yml)\n") == []
+    issues = _link_issues("[core](../packages/core/MISSING.md) [setup](../.github/actions/gone/action.yml)\n")
+    assert len(issues) == 2 and "packages/core/MISSING.md" in issues[0] and "actions/gone" in issues[1]
+
+
+def test_github_web_pages_written_as_relative_links_are_left_alone(isolated_cwd):
+    assert _link_issues("[new issue](../../../issues/new) [runs](../../../actions) [tags](../releases)\n") == []
+    assert _link_issues("[issues](../../issues) [wiki](../../wiki/Home)\n", path="README.md") == []
+
+
+def test_reference_style_links_are_checked(isolated_cwd):
+    _write(Path("pkgs/core/README.md"), "# core\n")
+    body = "See [core][c] and [the guide][g].\n\n[c]: ../pkgs/core/MISSING.md\n[g]: ../pkgs/core/README.md \"Guide\"\n[site]: https://example.com\n"
+    issues = _link_issues(body)
+    assert issues == ["Broken link: [c]: ../pkgs/core/MISSING.md points to a path that does not exist"]
+
+
+def _workflow_issues(body: str) -> list[str]:
+    md = Path("docs/a.md")
+    _write(md, body)
+    _write(Path(".github/workflows/ss-security-sast-check.yml"), "name: x\n")
+    _write(Path(".github/workflows/deploy.yaml"), "name: y\n")
+    return [i["message"] for i in docs_accuracy._check_workflow_references(md, docs_accuracy._get_workflow_files())]
+
+
+def test_a_bare_workflow_name_and_a_yaml_extension_are_checked(isolated_cwd):
+    assert _workflow_issues("`ss-security-sast-check.yml` and `.github/workflows/deploy.yaml` run on every PR.\n") == []
+    issues = _workflow_issues("`ss-deleted-check.yml` and `.github/workflows/deleted.yaml` run on every PR.\n")
+    assert issues == [
+        "Workflow reference `.github/workflows/deleted.yaml` does not exist",
+        "Workflow reference `ss-deleted-check.yml` does not exist in `.github/workflows/`",
+    ]
+
+
+def test_a_bare_workflow_name_given_as_an_example_or_a_pattern_is_not_reported(isolated_cwd):
+    assert _workflow_issues("Delete what was renamed. Examples: an `ss-old-check.yml` from an earlier release.\n") == []
+    assert _workflow_issues("Every `ss-*.yml` and `ss-<check>.yml` is copied.\n") == []
+
+
+def test_a_repo_with_no_workflows_does_not_judge_bare_names(isolated_cwd):
+    md = Path("docs/a.md")
+    _write(md, "The suite ships `ss-security-sast-check.yml`.\n")
+    assert docs_accuracy._check_workflow_references(md, set()) == []

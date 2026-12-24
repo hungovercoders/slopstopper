@@ -552,9 +552,10 @@ hygiene:
     # ships; a typical adopter leaves this empty.
     extra_paths: []
     # Backtick-quoted paths a doc names on purpose although no checkout
-    # holds them: a file the program writes at run time, a generated file
-    # that is gitignored. Globs against the quoted text. Naming them beats
-    # the vaguer prose that avoids the check.
+    # holds them: a file the reader creates, a file an optional step
+    # writes. Globs against the quoted text. A path .gitignore ignores
+    # needs no entry. Naming them beats the vaguer prose that avoids the
+    # check.
     ignore_refs: []
   # ── hygiene:docs-structure ──────────────────────────────────────────
   docs_structure:
