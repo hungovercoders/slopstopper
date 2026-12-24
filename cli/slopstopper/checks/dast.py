@@ -33,7 +33,8 @@ already-mounted report directory rather than adding a second bind mount
 (ZAP only sees `/zap/wrk/`), and removed afterwards. `.zap/rules.tsv` is
 staged the same way, reduced to its plugin-id rows: zap-baseline.py reads
 column 1 as an integer, so an alert ref such as `10055-5` would crash the
-scan. Alert refs are applied by the gate alone.
+scan. Alert refs are applied by the gate alone, and so are rows limited
+to a path by a fourth field (ZAP would apply those everywhere).
 
 Configuration (.slopstopper.yml):
 
@@ -294,7 +295,8 @@ def _stage_zap_rules(rules_file: Path = dast_gate.ZAP_RULES_FILE) -> str | None:
     """Stage the plugin-id rows of .zap/rules.tsv for ZAP's `-c`.
 
     Returns the container-side file name, or None when the file is absent
-    or holds no plugin-id row (alert refs such as `10055-5` are the gate's).
+    or holds no plugin-id row. Alert refs such as `10055-5` and rows limited
+    to a path are the gate's: ZAP would apply a path-limited row everywhere.
     """
     if not rules_file.exists():
         return None
@@ -303,7 +305,7 @@ def _stage_zap_rules(rules_file: Path = dast_gate.ZAP_RULES_FILE) -> str | None:
     # that int() rejects, which would reproduce the crash this prevents.
     rows = [
         line for line in rules_file.read_text().splitlines()
-        if _PLUGIN_ID.fullmatch(line.split("\t", 1)[0].strip())
+        if _PLUGIN_ID.fullmatch(line.split("\t", 1)[0].strip()) and dast_gate.rule_scope(line) is None
     ]
     if not rows:
         return None

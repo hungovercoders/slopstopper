@@ -13,6 +13,12 @@ accept the first and still be gated on the second. ZAP itself only
 matches the plugin id, so an alert-ref line is inert to ZAP and decided
 here. Each swallowed finding records the entry that swallowed it.
 
+A row with a fourth field, a path glob (`/cdn-cgi/*`), applies on the
+matching paths only. That is for a URL the host answers itself, where
+the site's own headers can never appear: the alert stays gated on
+every page the site does serve. Like alert refs, such rows are the
+gate's and never reach ZAP.
+
 Why this filter exists:
 The site ships a strict CSP on `/*`. Where a vetted third-party
 widget genuinely requires a relaxation (e.g. Giscus on
@@ -79,8 +85,40 @@ def documented_exception_paths(doc: Path = EXCEPTIONS_DOC) -> set[str]:
     return paths
 
 
+def rule_scope(line: str) -> str | None:
+    """The path glob a rules.tsv row is limited to (its fourth field), or
+    None for a row that applies site-wide."""
+    parts = line.split("\t")
+    if len(parts) >= 4 and parts[3].strip().startswith("/"):
+        return parts[3].strip()
+    return None
+
+
+def _ignore_rows(rules_file: Path) -> list[tuple[str, str | None]]:
+    """(entry, path glob or None) for each IGNORE row of the rules file."""
+    if not rules_file.exists():
+        return []
+    rows: list[tuple[str, str | None]] = []
+    for raw in rules_file.read_text().splitlines():
+        if not raw.strip() or raw.strip().startswith("#"):
+            continue
+        parts = raw.split("\t")
+        if len(parts) >= 2 and parts[1].strip().upper() == "IGNORE":
+            rows.append((parts[0].strip(), rule_scope(raw)))
+    return rows
+
+
+def scoped_rules(rules_file: Path = ZAP_RULES_FILE) -> dict[str, list[str]]:
+    """The IGNORE rows limited to a path: entry → the path globs it is accepted on."""
+    scoped: dict[str, list[str]] = {}
+    for entry, scope in _ignore_rows(rules_file):
+        if scope is not None:
+            scoped.setdefault(entry, []).append(scope)
+    return scoped
+
+
 def ignored_rules(rules_file: Path = ZAP_RULES_FILE) -> set[str]:
-    """Return the entries (`<pluginid>` or `<pluginid>-<n>` alert refs) marked IGNORE in .zap/rules.tsv.
+    """Return the entries (`<pluginid>` or `<pluginid>-<n>` alert refs) marked IGNORE site-wide in .zap/rules.tsv.
 
     ZAP's `-c` flag stops these rules from FAILing the scan but still
     leaves the findings in the JSON report with their original
@@ -89,18 +127,9 @@ def ignored_rules(rules_file: Path = ZAP_RULES_FILE) -> set[str]:
     blocking the build just because ZAP recorded the alert anyway.
     ZAP itself is given the plugin-id rows only (its parser reads the
     first column as an integer); alert refs exist for this gate.
+    Rows limited to a path are `scoped_rules`' and are left out here.
     """
-    if not rules_file.exists():
-        return set()
-    ignored: set[str] = set()
-    for raw in rules_file.read_text().splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split("\t")
-        if len(parts) >= 2 and parts[1].strip().upper() == "IGNORE":
-            ignored.add(parts[0].strip())
-    return ignored
+    return {entry for entry, scope in _ignore_rows(rules_file) if scope is None}
 
 
 # ── Alert classification ────────────────────────────────────────────
@@ -114,6 +143,16 @@ def ignore_entry(alert: dict, ignored: set[str]) -> str | None:
         return ref
     pid = str(alert.get("pluginid", ""))
     return pid if pid in ignored else None
+
+
+def scoped_entry(alert: dict, path: str, scoped: dict[str, list[str]]) -> str | None:
+    """The path-limited rules.tsv row that accepts this alert on `path`,
+    as `<entry> on <glob>`, or None."""
+    for key in (str(alert.get("alertRef", "")), str(alert.get("pluginid", ""))):
+        for pattern in scoped.get(key, ()):
+            if path == pattern or fnmatch.fnmatch(path, pattern):
+                return f"{key} on {pattern}"
+    return None
 
 
 def is_csp_alert(alert: dict) -> bool:
@@ -171,10 +210,42 @@ def _classify_instance(alert: dict, uri: str, exception_paths: set[str]) -> dict
     }
 
 
+def _rules_record(alert: dict, uri: str, rule: str) -> dict:
+    """The swallow-record for a finding a rules.tsv row accepts."""
+    return {
+        "path": instance_path(uri),
+        "uri": uri,
+        "pluginid": str(alert.get("pluginid", "")),
+        "alertRef": str(alert.get("alertRef", "")),
+        "alert": alert.get("alert") or alert.get("name", ""),
+        "riskcode": riskcode(alert),
+        "source": ".zap/rules.tsv",
+        "rule": rule,
+    }
+
+
+def _swallow(
+    alert: dict, uri: str, exception_paths: set[str], ignored: set[str], scoped: dict[str, list[str]]
+) -> dict | None:
+    """The swallow-record for one instance of an alert, or None when it blocks."""
+    # A site-wide IGNORE row swallows regardless of path or alert class:
+    # the consumer accepted this finding type for the whole site. A row
+    # limited to a path swallows it there and nowhere else.
+    rule = ignore_entry(alert, ignored) or scoped_entry(alert, instance_path(uri), scoped)
+    if rule is not None:
+        return _rules_record(alert, uri, rule)
+    record = _classify_instance(alert, uri, exception_paths)
+    if record is not None:
+        record["source"] = "docs/security/CSP_EXCEPTIONS.md"
+        record["rule"] = record["path"]
+    return record
+
+
 def classify_alerts(
     zap_data: dict,
     exception_paths: set[str],
     ignored: set[str],
+    scoped: dict[str, list[str]] | None = None,
 ) -> tuple[int, list[dict]]:
     """Return (blocking_count, swallowed_records) across all sites/alerts/instances."""
     blocking = 0
@@ -183,30 +254,10 @@ def classify_alerts(
         for alert in site.get("alerts", []):
             if riskcode(alert) < 2:
                 continue
-            pid = str(alert.get("pluginid", ""))
-            entry = ignore_entry(alert, ignored)
             instances = alert.get("instances") or [{"uri": alert.get("url", "")}]
             for inst in instances:
-                # Rule-level IGNORE in .zap/rules.tsv: swallow
-                # regardless of path or alert class, because the consumer has
-                # explicitly accepted this finding type for the whole
-                # site.
-                if entry is not None:
-                    swallowed.append({
-                        "path": instance_path(inst.get("uri", "")),
-                        "uri": inst.get("uri", ""),
-                        "pluginid": pid,
-                        "alertRef": str(alert.get("alertRef", "")),
-                        "alert": alert.get("alert") or alert.get("name", ""),
-                        "riskcode": riskcode(alert),
-                        "source": ".zap/rules.tsv",
-                        "rule": entry,
-                    })
-                    continue
-                record = _classify_instance(alert, inst.get("uri", ""), exception_paths)
+                record = _swallow(alert, inst.get("uri", ""), exception_paths, ignored, scoped or {})
                 if record is not None:
-                    record["source"] = "docs/security/CSP_EXCEPTIONS.md"
-                    record["rule"] = record["path"]
                     swallowed.append(record)
                 else:
                     blocking += 1
@@ -216,7 +267,7 @@ def classify_alerts(
 def compute_gate(zap_data: dict) -> tuple[int, list[dict]]:
     """Run the full gate using the docs/rules sources on disk."""
     exception_paths = documented_exception_paths()
-    return classify_alerts(zap_data, exception_paths, ignored_rules())
+    return classify_alerts(zap_data, exception_paths, ignored_rules(), scoped_rules())
 
 
 # ── Reporting ──────────────────────────────────────────────────────

@@ -58,7 +58,7 @@ The companion check `ss:hygiene:csp-exceptions` (workflow `ss-hygiene-csp-except
 | `Taskfile.ss.yml` (`dast` task) | Local task runner shim → `slopstopper run security:dast` |
 | `cli/slopstopper/checks/dast.py` | Check implementation (subprocess-invokes Docker + OWASP ZAP, renders MD report) |
 | `cli/slopstopper/dast_gate.py` | Pass/fail gate that filters `rules.tsv` IGNOREs and documented CSP exceptions from the blocker count, naming the entry behind each |
-| `.zap/rules.tsv` | Per-alert (`10055-13`) or per-plugin (`10055`) IGNOREs, each with a `# why`. ZAP is handed the plugin-id rows only; the gate applies both |
+| `.zap/rules.tsv` | Per-alert (`10055-13`) or per-plugin (`10055`) IGNOREs, each with a `# why`, site-wide or limited to a path by a fourth field. ZAP is handed the site-wide plugin-id rows only; the gate applies all of them |
 | `docs/security/CSP_EXCEPTIONS.md` | Single source of truth for per-path CSP relaxations (optional, as the gate handles absence) |
 | `.gitignore` | Excludes `.ss/reports/dast/` |
 
@@ -79,6 +79,7 @@ In CI, pull requests and pushes to `main` scan a local build on `http://localhos
 Medium and High (riskcode ≥ 2) block, and that cutoff is fixed in `cli/slopstopper/dast_gate.py`; there is no workflow line or `.slopstopper.yml` knob for it. To stop a specific Medium alert blocking, scope it rather than the threshold:
 
 - Mark it `IGNORE` in `.zap/rules.tsv`, as a plugin id (`10055`, every alert that plugin raises) or an alert ref (`10055-13`, just that alert). Prefer the alert ref: plugin 10055 raises both "no frame-ancestors fallback" and "style-src unsafe-inline", and ignoring the plugin hides the second. The alert ref is in each alert's link at [zaproxy.org/docs/alerts](https://www.zaproxy.org/docs/alerts/) and in the report's `alertRef` field.
+- When the alert is on a URL your host answers itself, limit the row to that path with a fourth field (see [URLs the host serves](#urls-the-host-serves)). The alert keeps blocking everywhere else.
 - For a CSP finding caused by a third-party embed, document the path in [`CSP_EXCEPTIONS.md`](./CSP_EXCEPTIONS.md) (see below).
 
 The gate output names the entry behind every finding it swallowed.
@@ -109,6 +110,18 @@ Accept exactly those, by alert ref, in `.zap/rules.tsv` (tab-separated, three fi
 ```
 
 Every other CSP alert, `10055-6` (style-src unsafe-inline) included, keeps blocking. Point the CSP-exceptions drift check at the built pages with `headers.format: meta` and `headers.source: <built HTML root>`, so a page that relaxes the meta policy still has to be documented.
+
+### URLs the Host Serves
+
+Some URLs under your domain are answered by the host or CDN before your site sees the request, so your headers are never on them. Cloudflare's `/cdn-cgi/` is the common case: once Cloudflare Web Analytics runs, the scan reaches `/cdn-cgi/rum` and reports **CSP Header Not Set** on it. You cannot fix that, and a site-wide `10038-1` row would stop the scan noticing a missing policy on your own pages.
+
+Add a fourth tab-separated field, a path or glob, and the row applies there only:
+
+```tsv
+10038-1	IGNORE	# Cloudflare answers /cdn-cgi/ itself, so the site's headers are never on it	/cdn-cgi/rum
+```
+
+The gate reports the finding as accepted by `10038-1 on /cdn-cgi/rum` and still blocks the same alert on any other path. Name the alert and the narrowest path that covers it; `*` matches across `/`, so `/cdn-cgi/*` is every URL under that prefix.
 
 ### Disable DAST Checking
 

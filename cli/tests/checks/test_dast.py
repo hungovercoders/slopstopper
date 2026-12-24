@@ -442,6 +442,18 @@ def test_run_stages_the_rules_for_zap_and_cleans_them_up(monkeypatch, isolated_c
     assert not (dast.REPORT_DIR / "zap-rules.tsv").exists()
 
 
+def test_a_row_limited_to_a_path_never_reaches_zap(isolated_cwd):
+    """ZAP has no notion of the path: handed the row, it would ignore the
+    plugin on every page."""
+    (isolated_cwd / ".zap").mkdir()
+    (isolated_cwd / ".zap/rules.tsv").write_text(
+        "10038\tIGNORE\t# the host answers /cdn-cgi/ itself\t/cdn-cgi/*\n10099\tIGNORE\t# site-wide\n"
+    )
+    assert dast._stage_zap_rules() == "zap-rules.tsv"
+    assert (dast.REPORT_DIR / "zap-rules.tsv").read_text() == "10099\tIGNORE\t# site-wide\n"
+    dast._cleanup_zap_rules()
+
+
 def test_a_rules_tsv_of_alert_refs_only_gives_zap_no_config(isolated_cwd):
     (isolated_cwd / ".zap").mkdir()
     (isolated_cwd / ".zap/rules.tsv").write_text("10055-5\tIGNORE\n10055-6\tIGNORE\n")
