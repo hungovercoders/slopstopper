@@ -146,32 +146,20 @@ def _gh(*args: str, capture: bool = False) -> subprocess.CompletedProcess[str]:
 
 
 def _list_pr_comments(repo: str, pr: int) -> list[dict]:
-    """Every comment on the PR. GitHub answers 30 to a page, oldest first,
-    so reading one page loses this check's comment on a busy PR, and a new
-    one is posted on every run."""
-    result = _gh("api", "--paginate", f"repos/{repo}/issues/{pr}/comments?per_page=100", capture=True)
+    result = _gh("api", "--paginate", "--slurp", f"repos/{repo}/issues/{pr}/comments", capture=True)
     if result.returncode != 0:
         return []
-    return [item for item in _json_pages(result.stdout) if isinstance(item, dict)]
-
-
-def _json_pages(text: str) -> list:
-    """The items of every page `gh api --paginate` printed: one JSON array
-    per page, written back to back."""
-    decoder = json.JSONDecoder()
-    items: list = []
-    position = 0
-    while position < len(text):
-        if text[position].isspace():
-            position += 1
-            continue
-        try:
-            page, position = decoder.raw_decode(text, position)
-        except json.JSONDecodeError:
-            break
-        if isinstance(page, list):
-            items.extend(page)
-    return items
+    try:
+        pages = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(pages, list):
+        return []
+    return [
+        comment
+        for page in pages if isinstance(page, list)
+        for comment in page if isinstance(comment, dict)
+    ]
 
 
 def _find_existing_pr_comment(

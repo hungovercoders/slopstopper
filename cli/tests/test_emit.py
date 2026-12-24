@@ -69,6 +69,23 @@ def test_pr_number_from_event_handles_malformed_json(monkeypatch, tmp_path):
 # ── PR comment ───────────────────────────────────────────────────
 
 
+def test_list_pr_comments_finds_report_on_later_page(monkeypatch):
+    first = [{"id": 1, "user": {"type": "User"}, "body": "question"}]
+    second = [{"id": 2, "user": {"type": "Bot"}, "body": "Test Report"}]
+
+    def gh(*args, capture):
+        assert capture
+        assert "repos/owner/repo/issues/42/comments" in args
+        pages = [first, second] if "--paginate" in args else [first]
+        data = pages if "--slurp" in args else first
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data))
+
+    monkeypatch.setattr(emit, "_gh", gh)
+    comments = emit._list_pr_comments("owner/repo", 42)
+    assert comments == first + second
+    assert emit._find_existing_pr_comment(comments, "Test Report") == 2
+
+
 def test_find_existing_pr_comment_matches_bot_discriminator():
     comments = [
         {"id": 1, "user": {"type": "User"}, "body": "📚 Test Report (human-typed)"},
@@ -965,30 +982,6 @@ def test_an_unlabelled_issue_is_still_found_updated_and_closed(monkeypatch, isol
 
 
 # ── lookup across pages, body size, metadata, default status ─────
-
-
-def test_the_comment_lookup_reads_every_page(monkeypatch):
-    """GitHub answers 30 comments to a page. With the check's comment on a
-    later page it was not found, so every run posted a new one."""
-    page1 = [{"id": i, "body": "a human comment"} for i in range(1, 31)]
-    page2 = [{"id": 99, "user": {"type": "Bot"}, "body": "x\n<!-- slopstopper:check=hygiene:docs-size -->"}]
-    seen: dict = {}
-
-    def fake_gh(*args, capture=False):
-        seen["args"] = args
-        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(page1) + json.dumps(page2), stderr="")
-
-    monkeypatch.setattr(emit, "_gh", fake_gh)
-    comments = emit._list_pr_comments("o/r", 7)
-    assert "--paginate" in seen["args"]
-    assert len(comments) == 31
-    marker = "<!-- slopstopper:check=hygiene:docs-size -->"
-    assert emit._find_existing_pr_comment(comments, "📚 Docs", marker) == 99
-
-
-def test_json_pages_survives_a_truncated_last_page():
-    assert emit._json_pages('[{"id": 1}]\n[{"id": 2}][{"id"') == [{"id": 1}, {"id": 2}]
-    assert emit._json_pages("") == []
 
 
 def test_a_target_the_check_has_no_metadata_for_is_exit_two_not_a_traceback(capsys):

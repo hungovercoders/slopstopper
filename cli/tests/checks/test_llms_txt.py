@@ -89,6 +89,13 @@ def test_has_summary_false_when_heading_follows_h1():
     assert llms_txt._has_summary("# Title\n\n## Section\n- [x](https://e.com)") is False
 
 
+def test_extract_links_leaves_titles_out_of_request_urls():
+    body = """[Home](https://example.com/ "The home page")
+[Guide](/guide%20book 'Getting started')
+[Plain](/docs)"""
+    assert llms_txt._extract_links(body) == ["https://example.com/", "/guide%20book", "/docs"]
+
+
 def test_extract_links_finds_markdown_links():
     links = llms_txt._extract_links(VALID_BODY)
     assert "https://slopstopper.dev/" in links
