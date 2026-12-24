@@ -897,3 +897,57 @@ def test_install_says_topics_need_admin_when_gh_sees_the_repo_but_cannot_edit_it
     assert result.returncode == 0, result.stderr
     assert "repo edit --add-topic slopstopper" in _gh_calls(tmp_path)
     assert "topics need admin" in result.stdout
+
+
+def test_an_adopters_own_pre_push_hook_is_never_replaced(tmp_path):
+    target = _make_minimal_target(tmp_path)
+    (target / ".githooks").mkdir()
+    own = target / ".githooks/pre-push"
+    own.write_text("#!/bin/sh\nmake test\n")
+    own.chmod(0o755)
+    subprocess.run(["git", "config", "core.hooksPath", ".githooks"], cwd=target, check=True)
+    result = _run_install(target, args=["--no-skills"])
+    assert result.returncode == 0, result.stderr
+    assert own.read_text() == "#!/bin/sh\nmake test\n"
+    assert "your own hook" in result.stdout + result.stderr
+    assert "task ss:hygiene:test" in result.stdout
+
+
+def test_hooks_already_in_git_hooks_keep_running(tmp_path):
+    """Setting core.hooksPath would stop a plain .git/hooks/pre-push (which
+    is what git-lfs installs) from ever running again."""
+    target = _make_minimal_target(tmp_path)
+    lfs = target / ".git/hooks/pre-push"
+    lfs.parent.mkdir(parents=True, exist_ok=True)
+    lfs.write_text("#!/bin/sh\ngit lfs pre-push \"$@\"\n")
+    lfs.chmod(0o755)
+    result = _run_install(target, args=["--no-skills"])
+    assert result.returncode == 0, result.stderr
+    assert _hooks_path(target) is None
+    assert "already manage git hooks" in result.stdout + result.stderr
+    assert (target / ".githooks/pre-push").is_file()
+
+
+def test_sample_hooks_do_not_count_as_hooks(tmp_path):
+    target = _make_minimal_target(tmp_path)
+    sample = target / ".git/hooks/pre-push.sample"
+    sample.parent.mkdir(parents=True, exist_ok=True)
+    sample.write_text("#!/bin/sh\n")
+    sample.chmod(0o755)
+    assert _run_install(target, args=["--no-skills"]).returncode == 0
+    assert _hooks_path(target) == ".githooks"
+
+
+def test_installing_into_a_subdirectory_leaves_the_repos_hooks_alone(tmp_path):
+    """core.hooksPath is repo-wide and resolved at the root, so wiring it
+    from packages/site would stop every hook; and GitHub does not run
+    workflows from a subdirectory, which the adopter needs telling."""
+    repo = _make_minimal_target(tmp_path)
+    target = repo / "packages/site"
+    (target / "public").mkdir(parents=True)
+    result = _run_install(target, args=["--no-skills"])
+    assert result.returncode == 0, result.stderr
+    assert _hooks_path(repo) is None
+    out = result.stdout + result.stderr
+    assert "subdirectory of its git repository" in out
+    assert "will not run in CI" in out

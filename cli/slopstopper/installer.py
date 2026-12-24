@@ -696,18 +696,49 @@ def install_skills(root: Path, target: Path, banner: bool = True) -> list[str]:
 # ── the pre-push hook ────────────────────────────────────────────
 
 
+_HOOK_HEADER = "slopstopper pre-push hook"
+
+
+def _own_git_hooks(target: Path) -> list[str]:
+    """Hooks already live in git's hooks directory (git-lfs installs a
+    pre-push there, for one). Pointing core.hooksPath elsewhere would stop
+    every one of them running."""
+    result = _run(["git", "rev-parse", "--git-path", "hooks"], target)
+    if result.returncode != 0 or not result.stdout.strip():
+        return []
+    hooks_dir = (target / result.stdout.strip()).resolve()
+    if not hooks_dir.is_dir() or hooks_dir == (target / ".githooks").resolve():
+        return []
+    return sorted(
+        f.name for f in hooks_dir.iterdir()
+        if f.is_file() and not f.name.endswith(".sample") and os.access(f, os.X_OK)
+    )
+
+
 def _has_hook_manager(target: Path) -> bool:
     result = _run(["git", "config", "--local", "--get", "core.hooksPath"], target)
     existing = result.stdout.strip()
     if existing and existing != ".githooks":
         return True
-    return any((target / name).exists() for name in (".husky", "lefthook.yml", ".lefthook.yml", "lefthook.yaml", ".pre-commit-config.yaml"))
+    if any((target / name).exists() for name in (".husky", "lefthook.yml", ".lefthook.yml", "lefthook.yaml", ".pre-commit-config.yaml")):
+        return True
+    return not existing and bool(_own_git_hooks(target))
+
+
+def _is_repo_root(target: Path) -> bool:
+    top = _run(["git", "rev-parse", "--show-toplevel"], target).stdout.strip()
+    return bool(top) and Path(top).resolve() == target.resolve()
+
+
+def _hook_is_the_adopters(dst: Path) -> bool:
+    """A pre-push already in .githooks/ that slopstopper did not write."""
+    return dst.is_file() and _HOOK_HEADER not in _read(dst)
 
 
 def install_hook(root: Path, target: Path) -> None:
     """Wire the hygiene gate before every push, unless the repo already
     manages its hooks, in which case the file lands and the wiring is a
-    one-line opt-in."""
+    one-line opt-in. A pre-push hook the adopter wrote is never replaced."""
     src = root / suite.HOOK
     if not src.is_file():
         return
@@ -717,7 +748,18 @@ def install_hook(root: Path, target: Path) -> None:
     if _run(["git", "rev-parse", "--git-dir"], target).returncode != 0:
         output.info("Target is not a git repository, so skipping the pre-push hook.")
         return
+    if not _is_repo_root(target):
+        # core.hooksPath is one repo-wide setting that git resolves at the
+        # repo root, so wiring it from a subdirectory would stop every hook.
+        output.warn("Target is a subdirectory of its git repository, so skipping the pre-push hook.")
+        output.info("  To gate pushes, add 'task ss:hygiene:test' (run from this directory) to the repo's own pre-push hook.")
+        return
     dst = target / suite.HOOK
+    if _hook_is_the_adopters(dst):
+        output.warn(".githooks/pre-push is your own hook, so leaving it as it is.")
+        output.info("  To gate pushes on the hygiene suite, add this line to it:")
+        output.info("    task ss:hygiene:test")
+        return
     _copy(src, dst)
     dst.chmod(dst.stat().st_mode | 0o111)
     if _has_hook_manager(target):
@@ -998,8 +1040,19 @@ def _install_only_skills(root: Path, target: Path) -> int:
     return 1 if failed else 0
 
 
+def warn_if_not_repo_root(target: Path) -> None:
+    """GitHub runs workflows only from the repo root's .github/workflows/."""
+    if shutil.which("git") is None or _run(["git", "rev-parse", "--git-dir"], target).returncode != 0:
+        return
+    if not _is_repo_root(target):
+        output.warn(f"{target} is a subdirectory of its git repository.")
+        output.info("  GitHub only runs workflows from the repository root's .github/workflows/, so the ss-*.yml files written here will not run in CI.")
+        output.info("  Install at the repository root, or move them there and set each job's working-directory.")
+
+
 def _install_steps(root: Path, target: Path, opts: Options) -> None:
     state = State()
+    warn_if_not_repo_root(target)
     install_taskfiles(root, target)
     seed_config(root, target)
     if opts.profile:
