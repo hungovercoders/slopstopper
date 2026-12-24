@@ -602,3 +602,65 @@ def test_a_repo_with_no_workflows_does_not_judge_bare_names(isolated_cwd):
     md = Path("docs/a.md")
     _write(md, "The suite ships `ss-security-sast-check.yml`.\n")
     assert docs_accuracy._check_workflow_references(md, set()) == []
+
+
+# ── files that cannot be read, and links that are not broken ─────
+
+
+def test_a_file_that_is_not_utf8_is_checked_not_a_traceback(isolated_cwd):
+    md = isolated_cwd / "docs" / "a.md"
+    md.parent.mkdir()
+    md.write_bytes(b"Caf\xe9 notes. Run `task ss:gone:task` and see [x](missing.md).\n")
+    assert [i["type"] for i in docs_accuracy._check_broken_links(md)] == ["broken_link"]
+    assert [i["type"] for i in docs_accuracy._check_task_references(md, set())] == ["stale_task_ref"]
+    assert docs_accuracy._check_workflow_references(md, set()) == []
+    assert docs_accuracy._check_source_file_references(md) == []
+
+
+def test_a_dangling_symlink_under_docs_is_said_and_skipped(isolated_cwd, capsys):
+    _write(Path("docs/README.md"), "# Docs\n")
+    Path("docs/dangling.md").symlink_to("nowhere.md")
+    assert docs_accuracy.run() == 0
+    assert "docs/dangling.md is a symlink to a path that does not exist" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("body", [
+    '[readme](../README.md "The readme")\n',
+    "[readme](../README.md 'The readme')\n",
+    "[readme](/README.md)\n",
+    "[my doc](my%20doc.md)\n",
+    "[readme](<../README.md>)\n",
+    "```markdown\n[example](not-a-real-file.md)\n```\n",
+    "````markdown\n```\n[example](not-a-real-file.md)\n```\n````\n",
+])
+def test_links_that_resolve_are_not_reported_as_broken(isolated_cwd, body):
+    _write(Path("README.md"), "# readme\n")
+    _write(Path("docs/my doc.md"), "# spaced\n")
+    assert _link_issues(body) == []
+
+
+def test_a_dead_root_absolute_or_titled_link_is_still_reported(isolated_cwd):
+    assert len(_link_issues('[gone](/GONE.md) [gone too](../GONE.md "title")\n')) == 2
+
+
+def test_a_link_after_a_closed_fence_is_checked(isolated_cwd):
+    assert len(_link_issues("```\ncode\n```\n\n[gone](gone.md)\n")) == 1
+
+
+def test_tasks_of_an_included_taskfile_count(isolated_cwd):
+    """`task docker:build` was reported as stale although Taskfile.yml
+    includes docker/Taskfile.yml: only two fixed files were read."""
+    _write(Path("Taskfile.yml"), (
+        "version: '3'\nincludes:\n  docker: ./docker/Taskfile.yml\n  ops:\n    taskfile: ./ops\n    optional: true\n"
+        "  gone: ./missing/Taskfile.yml\n\ntasks:\n  build:\n    cmds: []\n"
+    ))
+    _write(Path("docker/Taskfile.yml"), "version: '3'\nincludes:\n  compose: ./compose.yml\ntasks:\n  build:\n    cmds: []\n")
+    _write(Path("docker/compose.yml"), "version: '3'\ntasks:\n  up:\n    cmds: []\n")
+    _write(Path("ops/Taskfile.yml"), "version: '3'\ntasks:\n  deploy:\n    cmds: []\n")
+    tasks = docs_accuracy._get_taskfile_tasks()
+    assert {"build", "docker:build", "docker:compose:up", "ops:deploy"} <= tasks
+    md = Path("docs/a.md")
+    _write(md, "Run `task docker:build`, `task ops:deploy` and `task docker:gone`.\n")
+    assert [i["message"] for i in docs_accuracy._check_task_references(md, tasks)] == [
+        "Task reference `task docker:gone` not found in Taskfile.yml"
+    ]

@@ -210,3 +210,12 @@ def test_a_docs_exclude_entry_that_is_not_repo_relative_is_ignored_with_a_warnin
     assert rels == ["docs/a.md"]
     out = capsys.readouterr().out
     assert "/etc/**" in out and "../**" in out and "ignored" in out
+
+
+def test_a_dangling_symlink_is_said_and_skipped(docs_tree, capsys):
+    """A symlink to a file that is gone ended docs-size, docs-structure and
+    docs-accuracy with a FileNotFoundError traceback."""
+    docs = docs_tree({"a.md": "# A\n"})
+    (docs / "dangling.md").symlink_to("nowhere.md")
+    assert docs_size.run() == 0
+    assert "dangling.md is a symlink to a path that does not exist" in capsys.readouterr().out

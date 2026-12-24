@@ -10,8 +10,12 @@ AGENTS.md, CLAUDE.md, CONTRIBUTING.md) for four kinds of drift:
                         as a relative path (`../../issues/12`) is not a
                         file and is left alone; `packages/…` or
                         `.github/actions/…` is one when that directory
-                        exists in the repo
-  - stale_task_ref:     `task <namespace:name>` doesn't match Taskfile
+                        exists in the repo. A `/`-rooted target is read
+                        from the repo root, percent-encoding is decoded,
+                        a link title is not part of the target, and a
+                        link inside fenced code is an example
+  - stale_task_ref:     `task <namespace:name>` doesn't match Taskfile.yml
+                        or a Taskfile it `includes`
   - stale_workflow_ref: `.github/workflows/<file>` (.yml, .yaml or .md),
                         or a backtick-quoted `ss-*.yml` name, that
                         doesn't exist
@@ -75,10 +79,11 @@ import os
 import re
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import unquote
 
 from slopstopper import config, output
 from slopstopper.badges import detect_owner_repo
-from slopstopper.checks import _docs, _report, _tools
+from slopstopper.checks import _docs, _report, _routes, _tools
 from slopstopper.checks._contract import reject_extra_args
 
 REPORT_DIR = Path(".ss/reports/docs")
@@ -137,7 +142,8 @@ _SENTENCE_BREAK = re.compile(
 )
 
 _TASKFILE_TASK_RE = re.compile(r"^  ([a-z][a-z0-9:_-]+):", re.MULTILINE)
-_MD_LINK_RE = re.compile(r'\[([^\]]*)\]\(([^)]+)\)')
+# `[text](target)` or `[text](target "title")`: the title is not the target.
+_MD_LINK_RE = re.compile(r'\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+(?:"[^"]*"|\'[^\']*\'))?\s*\)')
 # A leading backtick counts as a word boundary: docs write `task ss:x`,
 # and requiring whitespace before `task` silently exempted every one.
 # The trailing lookahead stops `task ss:hygiene:*` (a wildcard in prose)
@@ -154,15 +160,55 @@ _REF_DEF_RE = re.compile(r'^[ ]{0,3}\[([^\]]+)\]:[ \t]*<?(\S+?)>?(?:[ \t]+(?:"[^
 _BACKTICK_FILE_RE = re.compile(r'`([a-zA-Z0-9_./-]+\.[a-z]{1,4})`')
 
 
-def _get_taskfile_tasks() -> set[str]:
-    tasks: set[str] = set()
-    root = Path("Taskfile.yml")
-    if root.exists():
-        tasks |= {m.group(1) for m in _TASKFILE_TASK_RE.finditer(root.read_text())}
-    ss = Path("Taskfile.ss.yml")
-    if ss.exists():
-        tasks |= {"ss:" + m.group(1) for m in _TASKFILE_TASK_RE.finditer(ss.read_text())}
+_INCLUDES_BLOCK_RE = re.compile(r"^includes:[ \t]*\n((?:[ \t]+.*\n?|[ \t]*\n)*)", re.MULTILINE)
+_INCLUDE_ENTRY_RE = re.compile(r"^  ([A-Za-z0-9_-]+):[ \t]*(.*)$")
+_INCLUDE_TASKFILE_RE = re.compile(r"^\s{4,}taskfile:[ \t]*(.+)$")
+_TASKFILE_NAMES = ("Taskfile.yml", "Taskfile.yaml", "taskfile.yml", "taskfile.yaml")
+
+
+def _taskfile_includes(text: str, base: Path) -> list[tuple[str, Path]]:
+    """(namespace, file) for each entry of a Taskfile's `includes:`, in
+    either form: `docker: ./docker/Taskfile.yml`, or a mapping with a
+    `taskfile:` key. A directory means the Taskfile inside it."""
+    block = _INCLUDES_BLOCK_RE.search(text)
+    found: list[tuple[str, str]] = []
+    for line in (block.group(1).splitlines() if block else []):
+        line = re.sub(r"\s+#.*$", "", line.rstrip())
+        entry = _INCLUDE_ENTRY_RE.match(line)
+        nested = _INCLUDE_TASKFILE_RE.match(line)
+        if entry:
+            found.append((entry.group(1), entry.group(2)))
+        elif nested and found and not found[-1][1]:
+            found[-1] = (found[-1][0], nested.group(1))
+    out: list[tuple[str, Path]] = []
+    for name, value in found:
+        value = value.strip().strip("'\"")
+        if not value or "{{" in value:
+            continue
+        path = base / value
+        if path.is_dir():
+            path = next((path / n for n in _TASKFILE_NAMES if (path / n).is_file()), path)
+        out.append((name, path))
+    return out
+
+
+def _taskfile_tasks(path: Path, prefix: str = "", depth: int = 0) -> set[str]:
+    """The tasks a Taskfile defines, and those of the Taskfiles it
+    includes under their namespaces (`docker:build`)."""
+    if depth > 4 or not path.is_file():
+        return set()
+    text = path.read_text(encoding="utf-8", errors="replace")
+    tasks = {prefix + m.group(1) for m in _TASKFILE_TASK_RE.finditer(text)}
+    for name, included in _taskfile_includes(text, path.parent):
+        tasks |= _taskfile_tasks(included, f"{prefix}{name}:", depth + 1)
     return tasks
+
+
+def _get_taskfile_tasks() -> set[str]:
+    tasks = _taskfile_tasks(Path("Taskfile.yml"))
+    # The shims ship as Taskfile.ss.yml and are included as `ss`; count
+    # them even where the root Taskfile's include could not be read.
+    return tasks | _taskfile_tasks(Path("Taskfile.ss.yml"), "ss:")
 
 
 def _get_workflow_files() -> set[str]:
@@ -201,7 +247,8 @@ def _is_github_web_path(target_path: str, resolved: Path) -> bool:
 
 def _links(content: str) -> list[tuple[int, str, str]]:
     """(position, how the link is written, target) for every inline link
-    and every reference definition."""
+    and every reference definition outside fenced code (`content` has its
+    fenced blocks emptied: a link in a code sample is an example)."""
     found = [(m.start(), f"[{m.group(1)}]({m.group(2)})", m.group(2)) for m in _MD_LINK_RE.finditer(content)]
     found += [(m.start(), f"[{m.group(1)}]: {m.group(2)}", m.group(2)) for m in _REF_DEF_RE.finditer(content)]
     return sorted(found)
@@ -209,16 +256,16 @@ def _links(content: str) -> list[tuple[int, str, str]]:
 
 def _check_broken_links(md_path: Path) -> list[dict]:
     issues: list[dict] = []
-    content = md_path.read_text()
-    base = md_path.parent
+    content = _routes.mask_fenced(_routes.read_markdown(md_path))
     for position, written, target in _links(content):
-        if target.startswith(("http://", "https://", "mailto:", "#")):
+        if target.startswith(("http://", "https://", "mailto:", "#", "//")):
             continue
-        target_path = target.split("?")[0].split("#")[0]
+        target_path = unquote(target.split("?")[0].split("#")[0])
         if not target_path:
             continue
-        resolved = (base / target_path).resolve()
-        if resolved.exists() or _is_github_web_path(target_path, resolved):
+        # A `/`-rooted link is read from the repo root, as GitHub renders it.
+        resolved = _routes.resolve(md_path, target_path)
+        if resolved is None or resolved.exists() or _is_github_web_path(target_path, resolved):
             continue
         issues.append({
             "type": "broken_link",
@@ -231,7 +278,7 @@ def _check_broken_links(md_path: Path) -> list[dict]:
 
 def _check_task_references(md_path: Path, valid_tasks: set[str]) -> list[dict]:
     issues: list[dict] = []
-    content = md_path.read_text()
+    content = _routes.read_markdown(md_path)
     for m in _TASK_REF_RE.finditer(content):
         task_name = m.group(1)
         if task_name not in valid_tasks:
@@ -246,7 +293,7 @@ def _check_task_references(md_path: Path, valid_tasks: set[str]) -> list[dict]:
 
 def _check_workflow_references(md_path: Path, valid_workflows: set[str]) -> list[dict]:
     issues: list[dict] = []
-    content = md_path.read_text()
+    content = _routes.read_markdown(md_path)
     for m in _WF_REF_RE.finditer(content):
         wf_name = m.group(1)
         if wf_name not in valid_workflows:
@@ -360,7 +407,7 @@ def _should_skip_file_ref(ref: str, ext: str, base: Path, content: str, m: re.Ma
 
 def _check_source_file_references(md_path: Path) -> list[dict]:
     issues: list[dict] = []
-    content = md_path.read_text()
+    content = _routes.read_markdown(md_path)
     base = md_path.parent
     for m in _BACKTICK_FILE_RE.finditer(content):
         ref = m.group(1)

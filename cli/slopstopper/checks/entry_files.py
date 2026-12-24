@@ -9,12 +9,18 @@ Enforces the rules declared in docs/README.md ("AGENTS.md first"):
   2. `README.md` is human orientation plus a quick start, under its own
      (smaller) budget. Pipeline badges are not counted.
   3. `CLAUDE.md` is exactly `@AGENTS.md`, so there is one agent entry
-     point and nothing to drift.
+     point and nothing to drift. With `require_claude_include: false`
+     the file is optional and may hold anything within the budget.
   4. Every `.md` link in `AGENTS.md` is an explicit route made of a
      trigger, then "read", then the file. One of them points at the docs
      map (`docs/README.md`), which must exist and stay under its own
      budget so the fallback hop stays cheap.
   5. `README.md` links the map, so humans find the docs too.
+
+An `@path` line in `AGENTS.md` (or a `CLAUDE.md` that is not the pure
+include) loads that file on every task as well, and whatever it imports
+in turn, so each imported file's tokens count toward the importing
+file's budget and the report lists them.
 
 A cold-start report (always-loaded tokens, the fallback hop, the sum)
 prints on every run, pass or fail: a cost that is visible gets managed.
@@ -163,6 +169,20 @@ def _rel(path: Path) -> str:
         return path.as_posix()
 
 
+def _imports(name: str) -> list[dict]:
+    """The files an agent entry file loads with `@path`, with their
+    token cost. `CLAUDE.md`'s `@AGENTS.md` is the include itself, which
+    has its own row."""
+    if name not in (AGENTS_FILE, CLAUDE_FILE):
+        return []
+    agents = Path(AGENTS_FILE).resolve()
+    return [
+        {"file": _rel(path), "tokens": _routes.estimate_tokens(_read(path))}
+        for path in _routes.imported_files(Path(name))
+        if not (name == CLAUDE_FILE and path == agents)
+    ]
+
+
 def _measure(name: str, settings: dict) -> dict | None:
     """Measure one file against its budget and rules; None if it is absent."""
     path = Path(name)
@@ -170,13 +190,17 @@ def _measure(name: str, settings: dict) -> dict | None:
         return None
     text = _read(path)
     budget = _budget_for(name, settings)
-    tokens = _routes.estimate_tokens(text)
+    imports = _imports(name)
+    own_tokens = _routes.estimate_tokens(text)
+    tokens = own_tokens + sum(i["tokens"] for i in imports)
     is_entry = name in ENTRY_FILES
     violation = _pointer_violation(name, settings) if is_entry else None
     soft = _soft_routes(name, settings) if is_entry else []
     return {
         "file": name,
         "tokens": tokens,
+        "own_tokens": own_tokens,
+        "imports": imports,
         "lines": _routes.count_lines(text),
         "budget": budget,
         "over_budget": tokens > budget,
@@ -192,10 +216,10 @@ def _measure_all(settings: dict) -> tuple[list[dict], list[str]]:
     missing: list[str] = []
     for name in ENTRY_FILES:
         m = _measure(name, settings)
-        if m is None:
-            missing.append(name)
-        else:
+        if m is not None:
             measurements.append(m)
+        elif name != CLAUDE_FILE or settings["require_claude_include"]:
+            missing.append(name)  # CLAUDE.md is optional once it need not be the include
     map_row = _measure(settings["map_path"], settings)
     if map_row is not None:
         measurements.append(map_row)
@@ -225,8 +249,10 @@ def _md_row(m: dict) -> str:
         rules_status = "✅ ok" if m["pointer_ok"] and not m["soft_routes"] else "❌ see below"
     else:
         rules_status = "n/a"
+    imports = m.get("imports") or []
+    tokens = f"{m['tokens']} ({m['own_tokens']} + {len(imports)} imported)" if imports else str(m["tokens"])
     return (
-        f"| `{m['file']}` | {m['tokens']} | {m['lines']} | {m['budget']} | "
+        f"| `{m['file']}` | {tokens} | {m['lines']} | {m['budget']} | "
         f"{size_status} | {m['headroom']:+d} | {rules_status} |"
     )
 
@@ -271,9 +297,23 @@ def _over_budget_advice(name: str, map_path: str) -> str:
     )
 
 
+def _imports_note(m: dict) -> str:
+    """What a file's `@path` imports add to it, or '' when it has none."""
+    imports = m.get("imports") or []
+    if not imports:
+        return ""
+    listed = "\n".join(f"- `{i['file']}`: {i['tokens']} tokens" for i in imports)
+    return (
+        f"\n`{m['file']}` itself is {m.get('own_tokens', m['tokens'])} tokens. Its `@path` lines load "
+        f"{len(imports)} more file(s) on every task, and those count toward the budget:\n\n{listed}\n\n"
+        "An import is not a route: the whole file is loaded whether the task needs it or not. "
+        f"Replace the `@path` line with a trigger-first route (`{_routes.route_snippet('docs/<topic>.md', 'what it holds')}`).\n"
+    )
+
+
 def _fix_over_budget(m: dict, map_path: str) -> str:
     where = _over_budget_advice(m["file"], map_path)
-    return f"### `{m['file']}` is over its token budget ({m['tokens']} > {m['budget']})\n\n{where}\n"
+    return f"### `{m['file']}` is over its token budget ({m['tokens']} > {m['budget']})\n\n{where}\n{_imports_note(m)}"
 
 
 def _fix_pointer(m: dict, map_path: str) -> str:
@@ -375,6 +415,9 @@ def _build_md_report(
     )
     fix_section = _build_fix_section(measurements, map_path, map_file_missing)
     fix_block = f"\n{fix_section}\n" if fix_section else ""
+    # Imports are shown on every run that has them, within budget or not.
+    imported = "".join(_imports_note(m) for m in measurements if not m["over_budget"])
+    fix_block += f"\n## Imported files\n{imported}\n" if imported else ""
     cold = _cold_start_md(_cold_start(measurements, map_path), map_path, settings["max_tokens"])
     return f"""# 📏 Entry-File Budget + AGENTS.md-first Report
 

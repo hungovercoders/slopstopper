@@ -336,3 +336,55 @@ def test_build_md_report_status_lines_and_routes_table():
     assert "❌ Documentation structure violations found" in md
     assert "Unrouted doc: docs/x.md" in md
     assert "No doc is reachable" in md
+
+
+# ── routes and files the check used to misread ───────────────────
+
+
+def test_a_route_written_from_the_repo_root_is_a_route(isolated_cwd):
+    """`[a.md](/docs/a.md)` renders on GitHub, but the route was not seen
+    and the doc was reported as unrouted."""
+    _seed_agents()
+    _seed_map("| fixing CI | Read [ci.md](/docs/ci.md) for what task ci runs |\n")
+    _doc("ci.md")
+    assert docs_structure.run() == 0
+
+
+def test_a_percent_encoded_route_reaches_its_doc(isolated_cwd):
+    _seed_agents()
+    _seed_map("| fixing CI | Read [the CI notes](ci%20notes.md) for what task ci runs |\n")
+    _doc("ci notes.md")
+    assert docs_structure.run() == 0
+
+
+def test_a_four_backtick_fence_holds_a_three_backtick_example(isolated_cwd):
+    """The inner three-backtick line closed the block early, so the
+    example's link was read as a soft route."""
+    _seed_agents()
+    _seed_map(
+        "| fixing CI | Read [ci.md](ci.md) for what task ci runs |\n\n"
+        "````markdown\n```\nSee [other.md](other.md) for more.\n```\n````\n"
+    )
+    _doc("ci.md")
+    assert docs_structure.run() == 0, _violations()
+
+
+def test_a_link_after_the_fence_is_still_read(isolated_cwd):
+    _seed_agents()
+    _seed_map(
+        "````markdown\n```\nexample\n```\n````\n\n"
+        "| When you are… | Do this |\n| - | - |\n| fixing CI | Read [ci.md](ci.md) for what task ci runs |\n"
+    )
+    _doc("ci.md")
+    assert docs_structure.run() == 0, _violations()
+
+
+def test_a_dangling_symlink_is_said_and_skipped(isolated_cwd, capsys):
+    _seed_agents()
+    _seed_map("| fixing CI | Read [ci.md](ci.md) for what task ci runs |\n")
+    _doc("ci.md")
+    Path("docs/dangling.md").symlink_to("nowhere.md")
+    Path("docs/sub").mkdir()
+    Path("docs/sub/README.md").symlink_to("nowhere.md")
+    assert docs_structure.run() == 0
+    assert "docs/dangling.md is a symlink to a path that does not exist" in capsys.readouterr().out

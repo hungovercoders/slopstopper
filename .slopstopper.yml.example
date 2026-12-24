@@ -525,7 +525,8 @@ hygiene:
     # trigger. False accepts soft links (and a soft link to the map).
     require_explicit_routes: true
     # CLAUDE.md must be exactly `@AGENTS.md`, so there is one agent entry
-    # point with nothing to drift. False accepts any content.
+    # point with nothing to drift. False accepts any content, or no
+    # CLAUDE.md at all.
     require_claude_include: true
   complexity:
     # Cyclomatic complexity (CCN) ceiling. Any function above this fails
