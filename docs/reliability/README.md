@@ -55,6 +55,7 @@ The API-shaped analogue of the smoke test. Smoke drives a browser over HTML page
 | Status code matches | yes | `api.health.expect_status` (default 200) |
 | JSON content-type (`application/json`, `+json` suffixes) | yes | `api.health.require_json` |
 | Body parses as JSON and is non-empty | yes | `api.health.require_json` |
+| An empty body | only with `require_json`, or with fields declared | a `204`/`205` answer has no body and passes; `require_json: false` asserts nothing about the body |
 | Declared fields present (dot-paths, e.g. `deps.db`) | yes | `api.health.require_fields` |
 | Declared fields match an expected value | yes | `api.health.expect_fields` |
 | Response time | only with a budget set | `api.health.max_response_ms` |
@@ -85,7 +86,7 @@ task ss:reliability:api-health -- https://api.example.com
 
 # Override config from the command line
 task ss:reliability:api-health -- https://api.example.com \
-  --path /readyz --expect-status 204 --require-field status --max-response-ms 500
+  --path /readyz --expect-status 204 --max-response-ms 500
 
 # Or set the env var
 API_HEALTH_TEST_URL=https://api.example.com task ss:reliability:api-health
@@ -132,7 +133,7 @@ api:
     max_bytes:
 ```
 
-Warmup requests are thrown away rather than averaged in: the first hit pays for DNS, TLS and whatever cold start the platform imposes, none of which is the steady-state latency a budget is about.
+Warmup requests are thrown away rather than averaged in: the first hit pays for DNS, the TCP and TLS handshake and whatever cold start the platform imposes, none of which is the steady-state latency a budget is about. The measured samples reuse the connection the warmup opened, so they time the request alone. Two cases still open a connection per sample, and their timings include the handshake: a run behind a proxy (`HTTPS_PROXY`), and an endpoint that answers with a redirect.
 
 **Derive budgets from numbers you have observed, not from numbers that sound right.** A guessed budget on a shared runner is noise, and a check people learn to ignore is worse than no check. Run it with no budgets for a week, read the reports, then set one.
 

@@ -115,6 +115,7 @@
     <tr><td>Status code matches</td><td>yes</td><td><code>api.health.expect_status</code> (default 200)</td></tr>
     <tr><td>JSON content-type (<code>application/json</code>, <code>+json</code> suffixes)</td><td>yes</td><td><code>api.health.require_json</code></td></tr>
     <tr><td>Body parses as JSON and is non-empty</td><td>yes</td><td><code>api.health.require_json</code></td></tr>
+    <tr><td>An empty body</td><td>only with <code>require_json</code>, or with fields declared</td><td>a <code>204</code>/<code>205</code> answer has no body and passes; <code>require_json: false</code> asserts nothing about the body</td></tr>
     <tr><td>Declared fields present (dot-paths, e.g. <code>deps.db</code>)</td><td>yes</td><td><code>api.health.require_fields</code></td></tr>
     <tr><td>Declared fields match an expected value</td><td>yes</td><td><code>api.health.expect_fields</code></td></tr>
     <tr><td>Response time</td><td>only with a budget set</td><td><code>api.health.max_response_ms</code></td></tr>
@@ -139,7 +140,7 @@ task ss:reliability:api-health -- https://api.example.com
 
 # Override config from the command line
 task ss:reliability:api-health -- https://api.example.com \
-  --path /readyz --expect-status 204 --require-field status --max-response-ms 500
+  --path /readyz --expect-status 204 --max-response-ms 500
 
 # Or set the env var
 API_HEALTH_TEST_URL=https://api.example.com task ss:reliability:api-health</code></pre></div>
@@ -173,7 +174,7 @@ api:
     median_ms:           # unset → timings reported, never enforced
     slowest_ms:
     max_bytes:</code></pre></div>
-<p>Warmup requests are thrown away rather than averaged in: the first hit pays for DNS, TLS and whatever cold start the platform imposes, none of which is the steady-state latency a budget is about.</p>
+<p>Warmup requests are thrown away rather than averaged in: the first hit pays for DNS, the TCP and TLS handshake and whatever cold start the platform imposes, none of which is the steady-state latency a budget is about. The measured samples reuse the connection the warmup opened, so they time the request alone. Two cases still open a connection per sample, and their timings include the handshake: a run behind a proxy (<code>HTTPS_PROXY</code>), and an endpoint that answers with a redirect.</p>
 <p><strong>Derive budgets from numbers you have observed, not from numbers that sound right.</strong> A guessed budget on a shared runner is noise, and a check people learn to ignore is worse than no check. Run it with no budgets for a week, read the reports, then set one.</p>
 <h3 id="running-locally-1">Running locally</h3>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>task ss:reliability:api-latency -- https://api.example.com

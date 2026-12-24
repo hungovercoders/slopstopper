@@ -9,6 +9,8 @@ fails with no budget configured at all, because a timing taken from a
 
 from __future__ import annotations
 
+import http.server
+import threading
 import urllib.error
 
 import pytest
@@ -330,3 +332,116 @@ def test_report_tabulates_timings_and_lists_issues(monkeypatch):
 def test_meta_is_declared_for_emit():
     assert api_latency.META["report_path"].endswith("api-latency-report.md")
     assert api_latency.META["comment_discriminator"]
+
+
+# ── samples share a connection ───────────────────────────────────
+
+def _server(handler_body, *, keep_alive: bool = True):
+    """A local server recording the client port of every request."""
+    ports: list[int] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1" if keep_alive else "HTTP/1.0"
+
+        def do_GET(self):
+            ports.append(self.client_address[1])
+            handler_body(self)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_port}", ports
+
+
+def _ok(handler) -> None:
+    handler.send_response(200)
+    handler.send_header("Content-Type", "application/json")
+    handler.send_header("Content-Length", "2")
+    handler.end_headers()
+    handler.wfile.write(b"{}")
+
+
+@pytest.fixture
+def direct(monkeypatch):
+    """No proxy in the way, whatever the machine running the tests has set."""
+    monkeypatch.setattr(api_latency, "_uses_proxy", lambda parts: False)
+    yield
+    api_latency._close_connections()
+
+
+def test_every_sample_uses_the_connection_the_warmup_opened(direct):
+    """Six requests used to arrive from six client ports: each measured
+    sample carried a TCP (and, over HTTPS, a TLS) handshake."""
+    server, url, ports = _server(_ok)
+    try:
+        sample = api_latency._sample_path(f"{url}/health", samples=5, warmup=1)
+    finally:
+        server.shutdown()
+    assert sample["error"] is None and sample["statuses"] == [200]
+    assert len(ports) == 6
+    assert len(set(ports)) == 1
+
+
+def test_a_server_that_closes_after_each_response_is_still_sampled(direct):
+    server, url, ports = _server(_ok, keep_alive=False)
+    try:
+        sample = api_latency._sample_path(f"{url}/health", samples=3, warmup=1)
+    finally:
+        server.shutdown()
+    assert sample["error"] is None and sample["statuses"] == [200]
+    assert len(ports) == 4
+
+
+def test_a_redirecting_endpoint_is_followed_to_its_answer(direct):
+    def redirecting(handler) -> None:
+        if handler.path == "/old":
+            handler.send_response(301)
+            handler.send_header("Location", "/health")
+            handler.send_header("Content-Length", "0")
+            handler.end_headers()
+            return
+        _ok(handler)
+
+    server, url, _ports = _server(redirecting)
+    try:
+        status, size, _elapsed = api_latency._fetch(f"{url}/old")
+    finally:
+        server.shutdown()
+    assert (status, size) == (200, 2)
+
+
+def test_an_error_status_is_data_not_an_exception(direct):
+    def failing(handler) -> None:
+        handler.send_response(503)
+        handler.send_header("Content-Length", "4")
+        handler.end_headers()
+        handler.wfile.write(b"down")
+
+    server, url, _ports = _server(failing)
+    try:
+        assert api_latency._fetch(f"{url}/health")[:2] == (503, 4)
+    finally:
+        server.shutdown()
+
+
+def test_an_endpoint_that_is_not_listening_is_a_url_error(direct):
+    server, url, _ports = _server(_ok)
+    server.shutdown()
+    server.server_close()
+    with pytest.raises(urllib.error.URLError):
+        api_latency._fetch(f"{url}/health")
+
+
+def test_a_request_behind_a_proxy_is_left_to_urllib(monkeypatch):
+    seen = []
+    monkeypatch.setattr(api_latency, "_uses_proxy", lambda parts: True)
+    monkeypatch.setattr(api_latency, "_fetch_fresh", lambda url: (seen.append(url), (200, 2, 1.0))[1])
+    assert api_latency._fetch("https://api.example.com/health") == (200, 2, 1.0)
+    assert seen == ["https://api.example.com/health"] and not api_latency._CONNECTIONS
+
+
+def test_a_scheme_other_than_http_is_refused_before_any_connection():
+    with pytest.raises(ValueError):
+        api_latency._fetch("file:///etc/passwd")

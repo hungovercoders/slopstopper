@@ -7,7 +7,10 @@ how long does the endpoint take to answer, and how much does it send
 back.
 
 Samples each configured path several times and reports the **median**
-and the **slowest** sample, plus the response size.
+and the **slowest** sample, plus the response size. The samples share one
+connection to the host, opened by the warm-up, so they time the request
+and not a TCP and TLS handshake. Behind a proxy (`HTTPS_PROXY`), or where
+the endpoint redirects, each sample opens its own connection.
 
 Deliberately not "p95": five samples cannot support a 95th percentile,
 and calling `max()` a percentile would dress up one noisy reading as
@@ -59,10 +62,13 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import http.client
 import os
 import statistics
 import time
 import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from slopstopper import config, output
@@ -91,8 +97,9 @@ META = {
 _LABEL = "API latency check"
 
 
-def _fetch(url: str) -> tuple[int, int, float]:
-    """GET the URL once. Returns (status, body_bytes, elapsed_ms).
+def _fetch_fresh(url: str) -> tuple[int, int, float]:
+    """GET the URL once on a connection of its own, following redirects.
+    Returns (status, body_bytes, elapsed_ms).
 
     A 4xx/5xx is unwrapped rather than raised. The status is reported
     against the sample, because a timing taken from an error response is
@@ -100,12 +107,80 @@ def _fetch(url: str) -> tuple[int, int, float]:
     """
     started = time.monotonic()
     try:
-        with _http.open_url(url, USER_AGENT, label=_LABEL) as resp:
+        with _http.open_url(url, USER_AGENT, label=_LABEL) as resp, _http.transport_errors():
             body = resp.read()
             return resp.status, len(body), (time.monotonic() - started) * 1000
     except urllib.error.HTTPError as e:
         body = e.read() if e.fp else b""
         return e.code, len(body), (time.monotonic() - started) * 1000
+
+
+# One open connection per origin, so every sample after the first times the
+# request alone. urllib closes its connection after each response; a budget
+# set against that would carry a handshake in every sample.
+_CONNECTIONS: dict[tuple[str, str], http.client.HTTPConnection] = {}
+_REDIRECTS = (301, 302, 303, 307, 308)
+# What a connection the server has since closed raises on the next request.
+_STALE = (http.client.RemoteDisconnected, http.client.CannotSendRequest, BrokenPipeError, ConnectionResetError)
+
+
+def _uses_proxy(parts: urllib.parse.SplitResult) -> bool:
+    """Whether urllib would send this request through a proxy. Such a
+    request keeps going through urllib, which knows how."""
+    if parts.scheme not in urllib.request.getproxies():
+        return False
+    return not urllib.request.proxy_bypass(parts.hostname or "")
+
+
+def _connection(parts: urllib.parse.SplitResult) -> http.client.HTTPConnection:
+    key = (parts.scheme, parts.netloc)
+    if key not in _CONNECTIONS:
+        # The scheme is guarded before any request, and this is the same
+        # host and port the guarded URL names.
+        # nosemgrep: python.lang.security.audit.httpsconnection-detected.httpsconnection-detected
+        factory = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+        _CONNECTIONS[key] = factory(parts.hostname or "", parts.port, timeout=_http.DEFAULT_TIMEOUT)
+    return _CONNECTIONS[key]
+
+
+def _close_connections() -> None:
+    for connection in _CONNECTIONS.values():
+        connection.close()
+    _CONNECTIONS.clear()
+
+
+def _request(connection: http.client.HTTPConnection, target: str) -> tuple[int, int]:
+    """One GET on `connection`. Returns (status, body_bytes). A connection
+    the server has closed in the meantime is reopened once."""
+    for attempt in (1, 2):
+        try:
+            connection.request("GET", target, headers={"User-Agent": USER_AGENT})
+            response = connection.getresponse()
+            return response.status, len(response.read())
+        except _STALE:
+            connection.close()
+            if attempt == 2:
+                raise
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _fetch(url: str) -> tuple[int, int, float]:
+    """GET the URL once. Returns (status, body_bytes, elapsed_ms).
+
+    The request goes out on the connection earlier samples of this host
+    used. A redirect, or a proxy in the way, is left to `_fetch_fresh`.
+    """
+    _http.require_safe_url(url, _LABEL)
+    parts = urllib.parse.urlsplit(_http.request_url(url))
+    if _uses_proxy(parts):
+        return _fetch_fresh(url)
+    target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+    started = time.monotonic()
+    with _http.transport_errors():
+        status, size = _request(_connection(parts), target)
+    if status in _REDIRECTS:
+        return _fetch_fresh(url)
+    return status, size, (time.monotonic() - started) * 1000
 
 
 # ── sampling ─────────────────────────────────────────────────────
@@ -123,9 +198,10 @@ def _sample_path(target: str, samples: int, warmup: int) -> dict:
     """Time `samples` requests after discarding `warmup` of them.
 
     The warmup requests are thrown away rather than averaged in: the
-    first hit to an endpoint pays for DNS, TLS and whatever cold start
-    the platform imposes, none of which is the steady-state latency a
-    budget is about.
+    first hit to an endpoint pays for DNS, the TCP and TLS handshake and
+    whatever cold start the platform imposes, none of which is the
+    steady-state latency a budget is about. The measured requests reuse
+    the connection the warmup opened.
     """
     for _ in range(max(0, warmup)):
         try:
@@ -408,7 +484,10 @@ def run(args: list[str] | None = None) -> int:
     )
     output.separator()
 
-    result = _audit(url, opts)
+    try:
+        result = _audit(url, opts)
+    finally:
+        _close_connections()
     _write_reports(result)
     _print_result(result)
 
