@@ -71,7 +71,7 @@ META = {
     "report_path": str(REPORT_MD),
     "comment_discriminator": "Licence Inventory",
     "issue_title": "⚖️ Dependency licence outside the allowlist on main",
-    "issue_labels": ["dependencies", "security"],
+    "issue_labels": ["licences", "security"],
     "issue_followup": "🔔 A dependency licence outside the allowlist detected again in commit",
     "issue_close_comment": "✅ Every dependency licence is on the allowlist again on `main`. Closing automatically.",
 }

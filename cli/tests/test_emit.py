@@ -191,6 +191,56 @@ def test_find_existing_issue_returns_none_on_gh_failure(monkeypatch):
     assert emit._find_existing_issue(["test-label"]) is None
 
 
+def _issues(monkeypatch, labelled, everything=None):
+    """Answer `gh issue list`: `labelled` when it filters by label, else `everything`."""
+    def fake_gh(*args, capture=False):
+        rows = labelled if "--label" in args else (everything if everything is not None else labelled)
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(rows), stderr="")
+    monkeypatch.setattr(emit, "_gh", fake_gh)
+
+
+def test_a_check_leaves_alone_an_issue_that_carries_another_checks_marker(monkeypatch):
+    """Two checks can share labels. A passing one must not close the other's
+    issue, nor a failing one overwrite it."""
+    theirs = {"number": 41, "body": "CVEs\n<!-- slopstopper:check=security:vulnerability:all -->"}
+    _issues(monkeypatch, [theirs])
+    assert emit._find_existing_issue(["slopstopper", "security"], "security:licences") is None
+    assert emit._find_existing_issue(["slopstopper", "security"], "security:vulnerability:all") == 41
+
+
+def test_the_checks_own_marker_wins_over_an_earlier_labelled_issue(monkeypatch):
+    theirs = {"number": 41, "body": "<!-- slopstopper:check=security:vulnerability:all -->"}
+    mine = {"number": 52, "body": "<!-- slopstopper:check=security:licences -->"}
+    _issues(monkeypatch, [theirs, mine])
+    assert emit._find_existing_issue(["slopstopper", "security"], "security:licences") == 52
+
+
+def test_an_issue_from_before_markers_is_still_found_by_its_labels(monkeypatch):
+    _issues(monkeypatch, [{"number": 9, "body": "an old report, no marker"}])
+    assert emit._find_existing_issue(["slopstopper", "sast"], "security:sast") == 9
+
+
+def test_an_issue_created_without_labels_is_found_by_its_marker(monkeypatch):
+    mine = {"number": 12, "body": "<!-- slopstopper:check=security:sast -->"}
+    _issues(monkeypatch, [], everything=[{"number": 3, "body": "unrelated"}, mine])
+    assert emit._find_existing_issue(["slopstopper", "sast"], "security:sast") == 12
+
+
+def test_no_two_checks_share_a_set_of_issue_labels():
+    """The marker keeps two checks apart even if they do; distinct labels
+    keep the issues apart for a person filtering by label."""
+    import sys
+    from slopstopper import checks
+    seen: dict[tuple, str] = {}
+    for name, run in checks.REGISTRY.items():
+        labels = (getattr(sys.modules[run.__module__], "META", None) or {}).get("issue_labels")
+        if not labels:
+            continue
+        key = tuple(sorted(labels))
+        assert key not in seen, f"{name} and {seen[key]} both use the labels {labels}"
+        seen[key] = name
+
+
 def test_emit_issue_creates_new(monkeypatch, isolated_cwd, capsys):
     Path("report.md").write_text("body")
     monkeypatch.setattr(emit, "_gh_available", lambda: True)
