@@ -66,7 +66,7 @@ def test_emit_routes_to_emit_module(monkeypatch):
     with the target, META dict, check_name, and on_pass kwargs."""
     called: dict = {}
 
-    def fake_emit(target, meta, *, check_name=None, on_pass=None, status="fail"):
+    def fake_emit(target, meta, *, check_name=None, on_pass=None, status=None):
         called.update(
             target=target, meta=meta, check_name=check_name, on_pass=on_pass, status=status
         )
@@ -78,14 +78,14 @@ def test_emit_routes_to_emit_module(monkeypatch):
     assert called["target"] == "issue"
     assert called["check_name"] == "hygiene:docs-size"
     assert called["on_pass"] is None
-    assert called["status"] == "fail", "default must not silently claim a pass"
+    assert called["status"] is None, "no --status: emit takes it from the last recorded run"
     assert "comment_discriminator" in called["meta"]
 
 
 def test_emit_threads_on_pass_close_through(monkeypatch):
     called: dict = {}
 
-    def fake_emit(target, meta, *, check_name=None, on_pass=None, status="fail"):
+    def fake_emit(target, meta, *, check_name=None, on_pass=None, status=None):
         called["on_pass"] = on_pass
         return 0
 
@@ -98,7 +98,7 @@ def test_emit_threads_on_pass_close_through(monkeypatch):
 def test_emit_threads_status_and_delete_through(monkeypatch):
     called: dict = {}
 
-    def fake_emit(target, meta, *, check_name=None, on_pass=None, status="fail"):
+    def fake_emit(target, meta, *, check_name=None, on_pass=None, status=None):
         called.update(on_pass=on_pass, status=status)
         return 0
 

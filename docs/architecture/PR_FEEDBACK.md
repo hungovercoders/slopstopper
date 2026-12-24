@@ -71,8 +71,16 @@ carries the verdict as its exit code (0 / 1 / 2, documented in
 `hygiene:docs-size`, which is advisory and always exits 0 while its
 report says `❌ Status: THRESHOLDS EXCEEDED`. Inferring a verdict from
 report text would get that one wrong, in the direction that hides
-failures. The default is `fail`, so a miswired workflow over-reports
-rather than silently greenwashing.
+failures. With no `--status`, the verdict is the exit code the check's
+last `slopstopper run` recorded (0 pass, 1 fail, 2 error), and `fail`
+when none was recorded, so a miswired workflow over-reports rather than
+silently greenwashing.
+
+A report too long for one comment (GitHub rejects a body over 65,536
+characters and posts nothing) is cut at a line end, with a line saying
+the full report is in the run's artifacts. `emit` exits 2 when it could
+not post at all: no `gh`, no pull request in the event, no report, or a
+target the check declares no metadata for.
 
 There is a third value, `warn`, for exactly the advisory case: it renders
 `### ⚠️ Docs Size: has alerts` and keeps the comment, so the per-check

@@ -286,3 +286,33 @@ def test_a_mix_of_passes_and_skips_reports_both():
     out = comment.build_summary(runs)
     assert "1 passed, 1 skipped or cancelled" in out
     assert "✅ SAST" in out and "⏭️ SEO" in out
+
+
+# ── a report too long for one comment ────────────────────────────
+
+
+def test_a_report_within_the_limit_is_untouched():
+    assert comment.fit_report("short\n") == "short\n"
+
+
+def test_an_oversized_report_is_cut_at_a_line_and_says_where_the_rest_is():
+    """GitHub rejects a body over 65,536 characters, and nothing is posted."""
+    report = "# Findings\n\n" + "".join(f"| rule-{i} | src/file_{i}.py | high |\n" for i in range(3000))
+    fitted = comment.fit_report(report)
+    assert len(fitted) < 61_000
+    assert fitted.split("\n\n_The report is")[0].endswith("| high |"), "cut at a line end, not mid-row"
+    assert f"{len(report):,} characters" in fitted and "run's artifacts" in fitted
+
+
+def test_a_cut_inside_a_code_fence_or_details_closes_them():
+    report = "<details><summary>x</summary>\n\n```text\n" + "line\n" * 20_000
+    fitted = comment.fit_report(report)
+    assert fitted.count("```") % 2 == 0
+    assert fitted.count("<details") == fitted.count("</details>")
+
+
+def test_the_whole_comment_stays_under_githubs_limit():
+    report = "".join(f"- ❌ finding {i} in a file with a fairly long path/name_{i}.py\n" for i in range(4000))
+    body = comment.build_body("security:sast", report, status="fail", head_sha="abc1234", run_url="https://x/run")
+    assert len(body) < 65_536
+    assert body.rstrip().endswith("<!-- slopstopper:check=security:sast -->")

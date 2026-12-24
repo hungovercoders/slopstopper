@@ -258,9 +258,10 @@ def _add_emit(sub) -> None:
     p.add_argument(
         "--status",
         choices=["pass", "fail", "warn", "error"],
-        default="fail",
+        default=None,
         help=(
-            "The check's own outcome, as the workflow saw it (default: fail). "
+            "The check's own outcome, as the workflow saw it (default: what the last "
+            "`slopstopper run` of the check exited with, or fail when none was recorded). "
             "'warn' is for the advisory checks that report findings while exiting 0; "
             "'error' is exit 2, the check could not run, so the comment names the cause "
             "rather than claiming a finding. "
@@ -1033,7 +1034,7 @@ def _dispatch_templates(action: str, name: str | None) -> int:
 
 
 def _dispatch_emit(
-    check_name: str, target: str, *, on_pass: str | None = None, status: str = "fail"
+    check_name: str, target: str, *, on_pass: str | None = None, status: str | None = None
 ) -> int:
     """Look up the check's META dict (from its module) and emit."""
     if check_name not in REGISTRY:
