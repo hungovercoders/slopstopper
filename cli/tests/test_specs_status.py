@@ -135,3 +135,62 @@ def test_e2e_walks_the_nav_behind_a_base_that_redirects_to_another_origin(site, 
     proc = _run("reliability:e2e", site(redirect_to=site(STYLED_404)), tmp_path)
     assert proc.returncode == 1, proc.stdout + proc.stderr
     assert "got 404" in proc.stdout + proc.stderr
+
+
+# ── smoke: the page's own assets and console ─────────────────────────
+
+
+def _html(head: str = "", body: str = "") -> bytes:
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title>'
+        f'<link rel="stylesheet" href="/site.css">{head}</head><body><main><h1>Home</h1>{body}</main></body></html>'
+    ).encode()
+
+
+CSS = b"h1{color:#111}"
+
+
+def _asset_site(home: bytes, **assets: bytes) -> dict[str, bytes]:
+    return {"/": home, "/site.css": CSS, **{f"/{name}": body for name, body in assets.items()}}
+
+
+def test_smoke_fails_when_the_pages_own_assets_do_not_load(site, tmp_path):
+    home = _html('<script src="/app.js"></script>', '<img src="/hero.png" alt="">')
+    proc = _run("reliability:smoke", site(_asset_site(home)), tmp_path)
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 1, out
+    assert "/app.js returned 404" in out
+    assert "/hero.png returned 404" in out
+
+
+def test_smoke_fails_on_a_console_error_from_the_page(site, tmp_path):
+    home = _html(body="<script>console.error('checkout is broken')</script>")
+    proc = _run("reliability:smoke", site(_asset_site(home)), tmp_path)
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 1, out
+    assert "checkout is broken" in out
+
+
+def test_smoke_console_errors_can_be_allowed(site, tmp_path):
+    home = _html(body="<script>console.error('known and harmless')</script>")
+    (tmp_path / ".slopstopper.yml").write_text("smoke:\n  console_errors: false\n  og_image_path: ''\n", encoding="utf-8")
+    proc = _run("reliability:smoke", site(_asset_site(home)), tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_smoke_does_not_judge_another_origins_assets_or_a_fetch_that_is_refused(site, tmp_path):
+    """A third party's 404 is not this site's to fix, and an app asking
+    "who am I?" and being told no is working as designed."""
+    elsewhere = site({})
+    home = _html(
+        f'<script src="{elsewhere}/widget.js"></script>',
+        "<script>fetch('/api/me').catch(() => {})</script>",
+    )
+    proc = _run("reliability:smoke", site(_asset_site(home)), tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_smoke_passes_a_page_whose_assets_all_load(site, tmp_path):
+    home = _html('<script src="/app.js"></script>')
+    proc = _run("reliability:smoke", site(_asset_site(home, **{"app.js": b"document.title='ok'"})), tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr

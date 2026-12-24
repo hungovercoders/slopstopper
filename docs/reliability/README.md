@@ -230,9 +230,9 @@ That is the same Task command you ran locally, with the positional URL resolved 
 1. **Homepage Availability** - Ensures the main page loads with 200 status
 2. **Secondary Pages** - Verifies all critical pages are accessible
 3. **Navigation** - Tests basic user navigation flows
-4. **Static Assets** - Confirms CSS and JS files load correctly
+4. **Static Assets** - Fails when one of the page's own stylesheets, scripts, images, fonts or media files answers 4xx/5xx or does not load. Assets on another origin are not judged
 5. **Performance** - Validates pages load within acceptable timeframes (< 5s)
-6. **Error Detection** - Checks for JavaScript console errors
+6. **Error Detection** - Fails on an uncaught exception, and on a `console.error` from the site's own pages and scripts (`smoke.console_errors: false` allows those; a third-party script's are never counted)
 
 ### Test configuration
 

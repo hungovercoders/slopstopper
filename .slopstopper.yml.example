@@ -205,6 +205,10 @@ smoke:
   # entirely (use this if you ship per-post share images instead of one
   # site-wide image).
   og_image_path: /og-image.png
+  # A console.error from the site's own pages and scripts fails the smoke
+  # test (a third-party script's does not). false allows them; an uncaught
+  # exception and an asset that fails to load always fail.
+  console_errors: true
 
 # ── API checks (api-health, api-headers) ─────────────────────────────
 # The API-shaped half of the suite. Both checks skip gracefully (exit 0)
