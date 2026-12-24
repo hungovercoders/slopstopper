@@ -108,6 +108,44 @@ def test_format_scan_errors_explanation_generic_path():
     assert "Something broke" in out
 
 
+WORKFLOW_PARSE = {"type": ["PartialParsing"], "path": ".github/workflows/ci.yml", "spans": [{"start": {"line": 7}}]}
+MIXED_ERRORS = [
+    {"type": ["PartialParsing"], "path": "src/auth/login.py", "spans": [{"start": {"line": 42}}]},
+    {"type": "Timeout", "path": "src/payments/charge.ts", "message": "Timeout when running rule x"},
+    WORKFLOW_PARSE,
+]
+
+
+def test_workflow_parse_errors_alone_leave_the_status_green():
+    """Semgrep cannot read the shell in a workflow's `run:` block as YAML
+    and skips that span. Nothing is left unscanned, so a repo whose only
+    scan errors are those keeps its clean status."""
+    md = sast._build_md_report({"results": [], "errors": [WORKFLOW_PARSE]})
+    assert "## ✅ SAST Status" in md
+    assert "1. PartialParsing in `.github/workflows/ci.yml` (line 7)" in md
+    assert "1 of these are partial parses of workflow files" in md
+    assert "They do not make the scan incomplete." in md
+    assert "The other" not in md
+
+
+def test_the_workflow_note_covers_workflow_files_and_nothing_else():
+    md = sast._build_md_report({"results": [], "errors": MIXED_ERRORS})
+    assert "## ✅ SAST Status" not in md
+    assert "No findings were reported in the code scanned. Review the scan errors above." in md
+    assert "1 of these are partial parses of workflow files" in md
+    assert "The other 2 did: a finding in one of those files would not appear in this report." in md
+
+
+def test_a_partial_parse_outside_the_workflows_is_not_reassured():
+    out = sast._format_scan_errors_explanation([MIXED_ERRORS[0]])
+    assert "1. PartialParsing in `src/auth/login.py` (line 42)" in out
+    assert "workflow files" not in out
+
+
+def test_the_report_names_the_task_that_exists():
+    assert "`task ss:security:sast`" in sast._build_md_report({"results": [], "errors": []})
+
+
 def test_format_scan_errors_explanation_empty():
     assert sast._format_scan_errors_explanation([]) == ""
 

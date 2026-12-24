@@ -232,14 +232,47 @@ def _format_findings_section(findings: list[dict], section_title: str, icon: str
     return out
 
 
+WORKFLOW_DIR = ".github/workflows/"
+
+
+def _error_type(error: dict) -> str:
+    """Semgrep gives an error's type as a string or as a list whose first
+    item names it (`["PartialParsing", [...]]`)."""
+    kind = error.get("type") or "Unknown"
+    if isinstance(kind, list):
+        kind = kind[0] if kind else "Unknown"
+    return str(kind)
+
+
+def _is_workflow_parse_error(error: dict) -> bool:
+    """A partial parse of a workflow file: Semgrep's YAML analyzer reading
+    the shell inside a `run:` block. The rest of the file is still scanned."""
+    return _error_type(error) == "PartialParsing" and str(error.get("path") or "").startswith(WORKFLOW_DIR)
+
+
+def _workflow_parse_note(errors: list[dict]) -> str:
+    """What to make of the errors listed above: which are the usual
+    workflow partial parses, and that the others left something unscanned."""
+    workflow = sum(1 for error in errors if _is_workflow_parse_error(error))
+    if not workflow:
+        return ""
+    other = len(errors) - workflow
+    out = (
+        f"\n{workflow} of these are partial parses of workflow files under `{WORKFLOW_DIR}`: Semgrep could not "
+        "read the shell in a `run:` block as YAML, skipped that span and scanned the rest of the file. "
+        "They do not make the scan incomplete.\n"
+    )
+    if other:
+        out += f"The other {other} did: a finding in one of those files would not appear in this report.\n"
+    return out
+
+
 def _format_scan_errors_explanation(errors: list[dict]) -> str:
     if not errors:
         return ""
     out = f"Semgrep reported {len(errors)} error(s) during scanning:\n\n"
     for i, error in enumerate(errors, 1):
-        kind = error.get("type") or "Unknown"
-        if isinstance(kind, list):
-            kind = kind[0]
+        kind = _error_type(error)
         path = error.get("path") or "unknown"
         spans = error.get("spans") or []
         line = spans[0].get("start", {}).get("line") if spans else None
@@ -249,7 +282,7 @@ def _format_scan_errors_explanation(errors: list[dict]) -> str:
         if message:
             out += f": {message}"
         out += "\n"
-    return out + "\n"
+    return out + _workflow_parse_note(errors) + "\n"
 
 
 def _build_md_report(data: dict, fail_on: str = DEFAULT_FAIL_ON) -> str:
@@ -266,7 +299,9 @@ def _build_md_report(data: dict, fail_on: str = DEFAULT_FAIL_ON) -> str:
         md += f"> ⚠️ Semgrep encountered {len(errors)} scan error(s). Results may be incomplete.\n\n"
         md += _format_scan_errors_explanation(errors) + "\n"
 
-    if total_findings == 0 and errors:
+    # Workflow partial parses leave nothing unscanned, so they alone keep
+    # the clean status; any other error does not.
+    if total_findings == 0 and any(not _is_workflow_parse_error(error) for error in errors):
         md += "## SAST Status\n\nNo findings were reported in the code scanned. Review the scan errors above.\n\n"
     elif total_findings == 0:
         md += "## ✅ SAST Status\n\nNo findings detected.\n\n"
