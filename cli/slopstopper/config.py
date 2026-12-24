@@ -201,6 +201,33 @@ def _handle_key_value(parent: object, indent: int, kv: re.Match, stack: list) ->
     return reason
 
 
+_MAPPING_LIST = "a list of mappings is not supported, so it was read as a list of plain strings"
+
+
+def _apply_line(
+    parent: object, indent: int, body: str, item: re.Match | None, stack: list
+) -> tuple[bool, str | None, bool]:
+    """Apply one content line to the tree. Returns (warn, reason,
+    skip_children): whether the line could not be read as written, why
+    when there is something more exact to say than "outside the subset"
+    (tab indentation, quoted keys…), and whether the deeper-indented
+    lines under it belong to it and are skipped with it.
+    """
+    if item:
+        if not _handle_list_item(parent, item, stack):
+            # An item with no list to join would otherwise vanish, and the
+            # key it was meant for would read as empty.
+            return True, None, False
+        if _MAPPING_ITEM_RE.match(item.group(1)):
+            return True, _MAPPING_LIST, True
+        return False, None, False
+    kv = _KV_RE.match(body)
+    if not kv:
+        return True, None, False
+    reason = _handle_key_value(parent, indent, kv, stack)
+    return bool(reason), reason, bool(reason and _BLOCK_SCALAR_RE.match(kv.group(2)))
+
+
 def _load_yaml_subset(path: Path) -> dict:
     if not path.exists():
         return {}
@@ -240,28 +267,14 @@ def _load_yaml_subset(path: Path) -> dict:
             # `---` / `...` are valid, common and carry nothing, so there
             # is nothing to warn about.
             continue
-        kv = None if item else _KV_RE.match(body)
-        if item:
-            if not _handle_list_item(parent, item, stack):
-                # An item with no list to join would otherwise vanish, and
-                # the key it was meant for would read as empty.
-                _warn_unparsed(path, lineno, raw_line)
-            elif _MAPPING_ITEM_RE.match(item.group(1)):
-                _warn_unparsed(path, lineno, raw_line, "a list of mappings is not supported, so it was read as a list of plain strings")
-                skip_deeper_than = indent
-        elif kv:
-            reason = _handle_key_value(parent, indent, kv, stack)
-            if reason:
-                _warn_unparsed(path, lineno, raw_line, reason)
-                if _BLOCK_SCALAR_RE.match(kv.group(2)):
-                    skip_deeper_than = indent
-        else:
-            # Outside the subset (tab indentation, inline maps, folded
-            # scalars, anchors, quoted keys…). Say so: a silently skipped
-            # line means the check runs with a default the adopter thinks
-            # they overrode, and there is nothing in the output to tell
-            # them why.
-            _warn_unparsed(path, lineno, raw_line)
+        warn, reason, skip_children = _apply_line(parent, indent, body, item, stack)
+        if warn:
+            # Say so: a silently skipped line means the check runs with a
+            # default the adopter thinks they overrode, and there is
+            # nothing in the output to tell them why.
+            _warn_unparsed(path, lineno, raw_line, reason)
+        if skip_children:
+            skip_deeper_than = indent
 
     return _convert_empty_dicts_to_lists_if_needed(root, raw)
 
