@@ -163,6 +163,27 @@ def test_a_tools_header_without_a_trailing_newline_still_takes_the_pin(tmp_path)
     assert _read_pin(target) == __version__
 
 
+@pytest.mark.parametrize("name", ["Taskfile.yaml", "taskfile.yml", "Taskfile.dist.yml"])
+def test_an_existing_taskfile_under_another_name_is_not_shadowed(tmp_path, name):
+    """Task finds Taskfile.yml first, so writing one beside the adopter's
+    Taskfile.yaml would stop their own tasks resolving."""
+    target = _make_minimal_target(tmp_path)
+    (target / name).write_text('version: "3"\ntasks:\n  build:\n    cmds: [echo hi]\n')
+    result = _run_install(target, args=["--no-hooks", "--no-skills"])
+    assert result.returncode == 0, result.stderr
+    assert sorted(p.name for p in target.glob("[Tt]askfile*")) == sorted([name, "Taskfile.ss.yml"])
+    assert f"{name} already exists" in result.stdout + result.stderr
+    assert "taskfile: ./Taskfile.ss.yml" in result.stdout
+
+
+def test_a_taskfile_yaml_that_already_includes_the_shim_needs_nothing(tmp_path):
+    target = _make_minimal_target(tmp_path)
+    (target / "Taskfile.yaml").write_text("version: '3'\nincludes:\n  ss:\n    taskfile: ./Taskfile.ss.yml\n")
+    result = _run_install(target, args=["--no-hooks", "--no-skills"])
+    assert not (target / "Taskfile.yml").exists()
+    assert "Taskfile.yaml already references Taskfile.ss.yml" in result.stdout
+
+
 def test_a_tools_header_with_a_trailing_comment_still_takes_the_pin(tmp_path):
     """The pin used to be reported as written while the file was unchanged,
     leaving CI with no slopstopper binary."""

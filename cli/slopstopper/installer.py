@@ -135,21 +135,35 @@ def _run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
 TASKFILE_INCLUDE = "version: '3'\n\nincludes:\n  ss:\n    taskfile: ./Taskfile.ss.yml\n"
 
 
+# Every name Task looks for, in the order it looks. A Taskfile.yml written
+# beside an adopter's Taskfile.yaml would be found first and hide their tasks.
+TASKFILE_NAMES = (
+    "Taskfile.yml", "taskfile.yml", "Taskfile.yaml", "taskfile.yaml",
+    "Taskfile.dist.yml", "taskfile.dist.yml", "Taskfile.dist.yaml", "taskfile.dist.yaml",
+)
+
+
+def existing_taskfile(target: Path) -> Path | None:
+    """The adopter's own Taskfile, under whichever name Task supports."""
+    present = {p.name for p in target.iterdir() if p.is_file()} if target.is_dir() else set()
+    return next((target / name for name in TASKFILE_NAMES if name in present), None)
+
+
 def install_taskfiles(root: Path, target: Path) -> None:
     _copy(root / suite.TASKFILE, target / suite.TASKFILE)
     output.success("Taskfile.ss.yml installed (refreshed)")
-    taskfile = target / "Taskfile.yml"
-    if not taskfile.is_file():
-        _write(taskfile, TASKFILE_INCLUDE)
+    taskfile = existing_taskfile(target)
+    if taskfile is None:
+        _write(target / "Taskfile.yml", TASKFILE_INCLUDE)
         output.success("Taskfile.yml installed")
         return
     text = _read(taskfile)
     if re.search(r"^\s+ss:\s*$", text, re.M) or "Taskfile.ss.yml" in text:
-        output.info("Taskfile.yml already references Taskfile.ss.yml, so no changes are needed")
+        output.info(f"{taskfile.name} already references Taskfile.ss.yml, so no changes are needed")
         return
-    output.warn("Taskfile.yml already exists, so leaving it alone.")
+    output.warn(f"{taskfile.name} already exists, so leaving it alone.")
     _line()
-    _line("  Add the following block to your existing Taskfile.yml so the")
+    _line(f"  Add the following block to your existing {taskfile.name} so the")
     _line("  SlopStopper tasks become available as 'task ss:<name>':")
     _line()
     _line("    includes:")
