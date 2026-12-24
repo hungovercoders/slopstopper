@@ -1,1 +1,2 @@
 10099	IGNORE	# the lesson pages under /learn/ quote code on purpose (Python, YAML, shell); Source Code Disclosure fires on the Python excerpts
+10038-1	IGNORE	# Cloudflare answers /cdn-cgi/ itself (the Web Analytics beacon reports to /cdn-cgi/rum), so the Worker's headers are never on it	/cdn-cgi/rum
