@@ -437,3 +437,103 @@ def test_a_non_http_og_image_is_a_finding_not_a_crash(og_image):
     ok, detail = seo._head_ok(og_image)
     assert ok is False
     assert "refuses scheme" in detail
+
+
+# ── valid pages that failed, and broken tags that passed ─────────
+
+_TAGS = (
+    "<title>Hi</title>"
+    '<meta name="description" content="A page">'
+    '<meta name="viewport" content="width=device-width">'
+    '<link rel="canonical" href="https://example.com/">'
+    '<meta property="og:title" content="t">'
+    '<meta property="og:description" content="d">'
+    '<meta property="og:type" content="website">'
+    '<meta property="og:url" content="https://example.com/">'
+    '<meta property="og:image" content="https://example.com/og.png">'
+    '<meta name="twitter:card" content="summary_large_image">'
+    '<meta name="twitter:title" content="t">'
+    '<meta name="twitter:description" content="d">'
+    '<meta name="twitter:image" content="https://example.com/og.png">'
+)
+
+
+def _check(monkeypatch, html: str, head=lambda url: (True, "image/png")) -> dict:
+    monkeypatch.setattr(seo, "_fetch", lambda url: (200, "text/html", html))
+    monkeypatch.setattr(seo, "_head_ok", head)
+    return seo._check_page("http://t", "/", True, True)
+
+
+def test_a_page_with_no_literal_head_tag_is_read(monkeypatch):
+    """`<head>` is optional in HTML and minifiers drop it. Such a page got
+    13 issues, `Missing <title>` through `Missing twitter:image`."""
+    result = _check(monkeypatch, f"<!doctype html>{_TAGS}<h1>Hi</h1><p>body</p>")
+    assert result["issues"] == [], result
+
+
+def test_an_implied_head_ends_at_the_first_body_element(monkeypatch):
+    html = f"<!doctype html><title>Hi</title><h1>Hi</h1>{_TAGS.replace('<title>Hi</title>', '')}"
+    result = _check(monkeypatch, html)
+    assert 'Missing <meta name="description">' in result["issues"]
+
+
+def test_a_noscript_pixel_in_the_head_does_not_end_it(monkeypatch):
+    pixel = '<noscript><img src="https://t.example/p.gif" alt=""></noscript>'
+    for html in (f"<html><head>{pixel}{_TAGS}</head><body></body></html>", f"<!doctype html>{pixel}{_TAGS}<p>x</p>"):
+        assert _check(monkeypatch, html)["issues"] == []
+
+
+def test_twitter_tags_written_with_property_are_present(monkeypatch):
+    html = "<head>" + _TAGS.replace('name="twitter:', 'property="twitter:') + "</head>"
+    assert _check(monkeypatch, html)["issues"] == []
+
+
+def test_open_graph_tags_written_with_name_are_present(monkeypatch):
+    html = "<head>" + _TAGS.replace('property="og:', 'name="og:') + "</head>"
+    assert _check(monkeypatch, html)["issues"] == []
+
+
+def test_a_relative_og_image_and_a_nonsense_og_url_fail(monkeypatch):
+    html = (
+        "<head>"
+        + _TAGS.replace('content="https://example.com/og.png"', 'content="og.png"', 1).replace(
+            '<meta property="og:url" content="https://example.com/">', '<meta property="og:url" content="not a url">'
+        )
+        + "</head>"
+    )
+    issues = _check(monkeypatch, html)["issues"]
+    assert "og:image is not an absolute http(s) URL: 'og.png'" in issues
+    assert "og:url is not an absolute http(s) URL: 'not a url'" in issues
+
+
+def test_a_relative_og_image_is_not_fetched(monkeypatch):
+    fetched = []
+    html = "<head>" + _TAGS.replace("https://example.com/og.png", "/og.png") + "</head>"
+    _check(monkeypatch, html, head=lambda url: (fetched.append(url), (True, "image/png"))[1])
+    assert fetched == []
+
+
+def test_a_twitter_image_that_does_not_load_fails(monkeypatch):
+    """Only og:image was ever fetched, so a 404 here passed."""
+    html = "<head>" + _TAGS.replace(
+        'name="twitter:image" content="https://example.com/og.png"',
+        'name="twitter:image" content="https://example.com/does-not-exist.png"',
+    ) + "</head>"
+    result = _check(monkeypatch, html, head=lambda url: (url.endswith("/og.png"), "image/png" if url.endswith("/og.png") else "HTTP 404"))
+    assert result["issues"] == [
+        "twitter:image not reachable (https://example.com/does-not-exist.png): HTTP 404"
+    ]
+    assert result["image_check"]["ok"] is True
+
+
+def test_a_twitter_image_that_is_the_og_image_is_fetched_once(monkeypatch):
+    fetched = []
+    _check(monkeypatch, f"<head>{_TAGS}</head>", head=lambda url: (fetched.append(url), (True, "image/png"))[1])
+    assert fetched == ["https://example.com/og.png"]
+
+
+def test_a_relative_canonical_is_noted_not_failed(monkeypatch):
+    html = "<head>" + _TAGS.replace('rel="canonical" href="https://example.com/"', 'rel="canonical" href="/"') + "</head>"
+    result = _check(monkeypatch, html)
+    assert result["issues"] == []
+    assert any("canonical" in note for note in result["notes"])

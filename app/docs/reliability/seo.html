@@ -82,20 +82,23 @@
   <li><code>&lt;title&gt;</code> (warns if &gt; 70 chars)</li>
   <li><code>&lt;meta name="description"&gt;</code> (warns if &gt; 160 chars)</li>
   <li><code>&lt;meta name="viewport"&gt;</code></li>
-  <li><code>&lt;link rel="canonical"&gt;</code></li>
+  <li><code>&lt;link rel="canonical"&gt;</code> (noted if it is not an absolute URL)</li>
 </ul>
+<p>The head is everything before the first element that belongs in the body, so a page that leaves out the optional <code>&lt;head&gt;</code> and <code>&lt;body&gt;</code> tags (as a minifier does) is read like any other.</p>
 <p><strong>OpenGraph</strong></p>
 <ul>
   <li><code>og:title</code>, <code>og:description</code>, <code>og:type</code>, <code>og:url</code></li>
   <li><code>og:image</code> (skip it with <code>SEO_REQUIRE_OG_IMAGE=0</code>)</li>
+  <li><code>og:url</code> and <code>og:image</code> are absolute <code>http(s)</code> URLs. A share crawler reads them away from the page, so a relative <code>og.png</code> names no image.</li>
   <li>If <code>og:image</code> is present and <code>SEO_VERIFY_OG_IMAGE</code> is not <code>0</code>, the script HEAD-fetches the URL and asserts a 200 response with an <code>image/*</code> content type.</li>
 </ul>
 <p><strong>Twitter Card</strong></p>
 <ul>
   <li><code>twitter:card</code> (warns if not <code>summary</code>, <code>summary_large_image</code>, <code>app</code> or <code>player</code>)</li>
   <li><code>twitter:title</code>, <code>twitter:description</code></li>
-  <li><code>twitter:image</code> (same toggle as <code>og:image</code>)</li>
+  <li><code>twitter:image</code> (same toggle as <code>og:image</code>). It must be an absolute URL, and where it names a different file from <code>og:image</code> it is fetched and verified the same way.</li>
 </ul>
+<p>OpenGraph and Twitter tags are found under <code>property=</code> or <code>name=</code>; pages write either and the crawlers read either.</p>
 <h2 id="configuration">Configuration</h2>
 <div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
   <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>

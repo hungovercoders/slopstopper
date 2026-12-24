@@ -79,11 +79,21 @@ _LABEL = "SEO check"
 
 # ── HTML parser: only walks the <head>, captures meta/title/link ─
 
+# What a document's head can hold. The `<head>` and `<body>` tags are both
+# optional in HTML, and minifiers drop them, so on a page that writes no
+# `<head>` the head is everything up to the first element that is not one
+# of these. A `<noscript>` there may hold others (a tracking pixel).
+_HEAD_ELEMENTS = frozenset(
+    {"html", "head", "title", "meta", "link", "style", "script", "base", "noscript", "template"}
+)
+
 
 class HeadParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
-        self.in_head = False
+        self.in_head = True
+        self.explicit_head = False
+        self.noscript_depth = 0
         self.in_title = False
         self.title: Optional[str] = None
         self.metas: list[dict[str, str]] = []
@@ -91,8 +101,13 @@ class HeadParser(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
         if tag == "head":
+            self.explicit_head = True
             self.in_head = True
             return
+        if tag == "noscript":
+            self.noscript_depth += 1
+        elif tag not in _HEAD_ELEMENTS and not self.explicit_head and not self.noscript_depth:
+            self.in_head = False
         if not self.in_head:
             return
         a = {k: v or "" for k, v in attrs}
@@ -106,6 +121,8 @@ class HeadParser(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "head":
             self.in_head = False
+        elif tag == "noscript":
+            self.noscript_depth = max(0, self.noscript_depth - 1)
         elif tag == "title":
             self.in_title = False
 
@@ -144,6 +161,17 @@ def _get_meta(metas: list[dict[str, str]], key_attr: str, key_value: str) -> Opt
     return None
 
 
+def _social(metas: list[dict[str, str]], key: str) -> Optional[str]:
+    """An OpenGraph or Twitter Card value. OpenGraph specifies `property=`
+    and X documents `name=`, but pages use either for both and the
+    crawlers read either, so a tag under the other attribute is present."""
+    for attr in ("property", "name"):
+        value = _get_meta(metas, attr, key)
+        if value:
+            return value
+    return None
+
+
 def _get_link(links: list[dict[str, str]], rel: str) -> Optional[str]:
     for link in links:
         if link.get("rel", "").lower() == rel.lower():
@@ -161,15 +189,15 @@ def _collect_tags(parser: HeadParser) -> dict[str, str]:
         "description": _value_or_empty(_get_meta(parser.metas, "name", "description")),
         "canonical": _value_or_empty(_get_link(parser.links, "canonical")),
         "viewport": _value_or_empty(_get_meta(parser.metas, "name", "viewport")),
-        "og:type": _value_or_empty(_get_meta(parser.metas, "property", "og:type")),
-        "og:title": _value_or_empty(_get_meta(parser.metas, "property", "og:title")),
-        "og:description": _value_or_empty(_get_meta(parser.metas, "property", "og:description")),
-        "og:url": _value_or_empty(_get_meta(parser.metas, "property", "og:url")),
-        "og:image": _value_or_empty(_get_meta(parser.metas, "property", "og:image")),
-        "twitter:card": _value_or_empty(_get_meta(parser.metas, "name", "twitter:card")),
-        "twitter:title": _value_or_empty(_get_meta(parser.metas, "name", "twitter:title")),
-        "twitter:description": _value_or_empty(_get_meta(parser.metas, "name", "twitter:description")),
-        "twitter:image": _value_or_empty(_get_meta(parser.metas, "name", "twitter:image")),
+        "og:type": _value_or_empty(_social(parser.metas, "og:type")),
+        "og:title": _value_or_empty(_social(parser.metas, "og:title")),
+        "og:description": _value_or_empty(_social(parser.metas, "og:description")),
+        "og:url": _value_or_empty(_social(parser.metas, "og:url")),
+        "og:image": _value_or_empty(_social(parser.metas, "og:image")),
+        "twitter:card": _value_or_empty(_social(parser.metas, "twitter:card")),
+        "twitter:title": _value_or_empty(_social(parser.metas, "twitter:title")),
+        "twitter:description": _value_or_empty(_social(parser.metas, "twitter:description")),
+        "twitter:image": _value_or_empty(_social(parser.metas, "twitter:image")),
     }
 
 
@@ -215,6 +243,21 @@ def _validate_twitter_tags(
         issues.append("Missing twitter:image")
 
 
+def _is_absolute_http(url: str) -> bool:
+    parsed = urllib.parse.urlparse(url.strip())
+    return parsed.scheme.lower() in _http.ALLOWED_SCHEMES and bool(parsed.netloc)
+
+
+def _validate_urls(tags: dict[str, str], issues: list[str], notes: list[str]) -> None:
+    """A share crawler reads these tags away from the page, with nothing to
+    resolve a relative URL against, so `og.png` is no image at all."""
+    for key in ("og:url", "og:image", "twitter:image"):
+        if tags[key] and not _is_absolute_http(tags[key]):
+            issues.append(f"{key} is not an absolute http(s) URL: {tags[key]!r}")
+    if tags["canonical"] and not _is_absolute_http(tags["canonical"]):
+        notes.append(f"canonical is {tags['canonical']!r}; search engines recommend an absolute URL")
+
+
 def _rewrite_origin(url: str, new_base: str) -> str:
     src = urllib.parse.urlparse(url)
     new = urllib.parse.urlparse(new_base)
@@ -233,24 +276,33 @@ def _maybe_rewrite_og_image(og_image_abs: str, og_image_base: Optional[str]) -> 
     return _rewrite_origin(og_image_abs, og_image_base), True
 
 
-def _verify_og_image(
-    tags: dict[str, str],
-    page_url: str,
-    og_image_base: Optional[str],
-    issues: list[str],
-) -> dict:
-    og_image_abs = urllib.parse.urljoin(page_url, tags["og:image"])
-    head_url, rewritten = _maybe_rewrite_og_image(og_image_abs, og_image_base)
+def _verify_image(key: str, url: str, og_image_base: Optional[str], issues: list[str]) -> dict:
+    """HEAD the share image a tag names; an unreachable one is an issue."""
+    head_url, rewritten = _maybe_rewrite_og_image(url, og_image_base)
     ok, detail = _head_ok(head_url)
     if not ok:
-        via = f" (origin-rewritten from {og_image_abs})" if rewritten else ""
-        issues.append(f"og:image not reachable ({head_url}){via}: {detail}")
+        via = f" (origin-rewritten from {url})" if rewritten else ""
+        issues.append(f"{key} not reachable ({head_url}){via}: {detail}")
     return {
         "url": head_url,
-        "original_url": og_image_abs if rewritten else None,
+        "original_url": url if rewritten else None,
         "ok": ok,
         "detail": detail,
     }
+
+
+def _verify_images(tags: dict[str, str], og_image_base: Optional[str], issues: list[str]) -> Optional[dict]:
+    """Fetch `og:image`, and `twitter:image` where it names another file.
+    Returns the og:image result for the report. A URL that is not absolute
+    is already an issue and is not requested."""
+    og_image = tags["og:image"].strip()
+    twitter_image = tags["twitter:image"].strip()
+    og_check: Optional[dict] = None
+    if _is_absolute_http(og_image):
+        og_check = _verify_image("og:image", og_image, og_image_base, issues)
+    if _is_absolute_http(twitter_image) and twitter_image != og_image:
+        _verify_image("twitter:image", twitter_image, og_image_base, issues)
+    return og_check
 
 
 def _check_page(
@@ -285,10 +337,11 @@ def _check_page(
     _validate_core_tags(tags, issues, notes)
     _validate_open_graph_tags(tags, issues, require_og_image)
     _validate_twitter_tags(tags, issues, notes, require_og_image)
+    _validate_urls(tags, issues, notes)
 
     image_check: Optional[dict] = None
-    if tags["og:image"] and verify_og_image:
-        image_check = _verify_og_image(tags, page_url, og_image_base, issues)
+    if verify_og_image:
+        image_check = _verify_images(tags, og_image_base, issues)
 
     return {
         "url": page_url,
@@ -366,7 +419,10 @@ def _build_markdown_report(results: list[dict], base: str, overall_pass: bool) -
         "- **Missing tag** → add it to the page's `<head>`. See [docs/reliability/SEO.md](../../../docs/reliability/SEO.md) for the full required set."
     )
     lines.append(
-        "- **og:image not reachable** → confirm the URL is absolute, same-origin (or CORS-allowed for crawlers), and returns `image/*` content type."
+        "- **og:image / twitter:image not reachable** → the URL must answer 200 with an `image/*` content type to a crawler that is not signed in."
+    )
+    lines.append(
+        "- **Not an absolute http(s) URL** → write `og:url`, `og:image` and `twitter:image` in full (`https://your-site/og.png`). A share crawler has no page to resolve `og.png` against."
     )
     lines.append("- **Title / description too long** → trim to keep search-result snippets readable.")
     lines.append("")
