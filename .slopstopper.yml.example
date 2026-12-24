@@ -340,11 +340,13 @@ api:
     # positives because nothing is probed or guessed. Unset → only the
     # reachability probes below run, and the check says so.
     served_spec:
-    # Probe every documented path that takes no parameters. A 404 or 5xx
-    # means the spec describes a route that isn't there; a 405 proves the
-    # route exists and passes. Paths with parameters (/users/{id}) are
-    # never probed, because a 404 from one could mean "route missing" or
-    # merely "no such record", and this check can't tell those apart.
+    # Probe every documented path that takes no parameters and declares
+    # `get` (or only `head`), under api.base_path, or under the path of the
+    # spec's own servers[0].url when base_path is empty. A 404 or 5xx means
+    # the spec describes a route that isn't there. A path with neither
+    # method is listed and not probed. Paths with parameters (/users/{id})
+    # are never probed, because a 404 from one could mean "route missing"
+    # or merely "no such record", and this check can't tell those apart.
     probe_paths: true
     # Globs excluded from both the probing and the comparison. For routes
     # that are deliberately undeployed, or that differ per environment.

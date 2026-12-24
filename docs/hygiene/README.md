@@ -230,11 +230,14 @@ The committed-vs-served comparison is the headline: it compares operation sets
 `servers` block is not drift. The comparison needs no probing and no guessing,
 and it raises no false positives.
 
-Paths taking parameters (`/users/{id}`) are counted but never probed: a 404 from
-one could mean "route missing" or merely "no such record", and reporting both as
-failures would train people to ignore the check. A 405 proves the route exists
-and passes; only `GET` is sent. Detecting *undocumented* routes is out of scope
-because it needs framework-specific route introspection.
+A path is probed with `GET` where it declares `get`, with `HEAD` where it
+declares only `head`, and is otherwise listed as not probed: a POST-only route
+asked with `GET` answers 404 from Express, Fastify and Hono, which would read as
+gone. Probes go under `api.base_path`, else under the path of the spec's
+`servers[0].url` (Swagger 2: `basePath`); a URL already ending in it is left
+alone. Paths taking parameters (`/users/{id}`) are counted but never probed: a
+404 from one could mean "route missing" or merely "no such record". Detecting
+*undocumented* routes needs framework-specific introspection: out of scope.
 
 **JSON specs only.** `slopstopper-cli` ships no YAML parser (its only
 third-party dependency is `lizard`, for `hygiene:complexity`). A YAML spec is a graceful skip with that guidance rather
@@ -243,6 +246,7 @@ than a failure, since most frameworks serve the JSON form at `/openapi.json`.
 ```yaml
 # .slopstopper.yml
 api:
+  base_path: ''           # prefix the API is served under, e.g. /api/v1
   openapi:
     spec:                 # URL or repo-relative JSON file; shared with security:dast
     served_spec:          # URL the live API publishes its spec at
