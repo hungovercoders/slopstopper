@@ -112,9 +112,13 @@ sed -n '/^    steps:/,$p' .github/workflows/ss-hygiene-entry-files-check.yml | g
   <li><strong>The check's own emitter</strong>, <code>slopstopper emit &lt;check&gt; --target issue</code>, opens or updates a tracking issue on a finding, and <code>--on-pass=close</code> closes it. It stays silent on exit 2, because a missing tool is not a finding.</li>
   <li><strong>The workflow-failure tracker</strong>, which files any failed run on <code>main</code>, whatever the cause, so a check that could not run is still visible as a broken run. A job starts only for a failure; a daily sweep closes the issue of a workflow that passes on <code>main</code> again, so a green run costs no second runner.</li>
 </ul>
-<div class="codeblock codeblock--sh" data-copyable><pre><code>grep -n "conclusion == 'failure'" -A1 .github/workflows/ss-workflow-failure-issue.yml</code></pre></div>
-<div class="codeblock codeblock--out" tabindex="0"><pre><code>59:      github.event.workflow_run.conclusion == 'failure' &amp;&amp;
-60-      github.event.workflow_run.head_branch == 'main'</code></pre></div>
+<div class="codeblock codeblock--sh" data-copyable><pre><code>grep -n "workflow_run.head_branch ==" -B3 -A1 .github/workflows/ss-workflow-failure-issue.yml</code></pre></div>
+<div class="codeblock codeblock--out" tabindex="0"><pre><code>69-      github.event_name == 'workflow_run' &amp;&amp;
+70-      github.event.workflow_run.event != 'pull_request' &amp;&amp;
+71-      github.event.workflow_run.head_repository.full_name == github.repository &amp;&amp;
+72:      github.event.workflow_run.head_branch == 'main' &amp;&amp;
+73-      contains(fromJSON('["failure", "timed_out", "startup_failure", "cancelled"]'), github.event.workflow_run.conclusion)</code></pre></div>
+<p>A run that timed out or could not start failed too. <code>cancelled</code> is in the list because that is how a job stopped by its time limit ends; the job then reads the run's jobs and raises nothing for any other cancellation.</p>
 <h3 id="5-the-rest-of-the-loop">5. The rest of the loop</h3>
 <ul>
   <li><strong>Auto-label.</strong> <code>.github/labeler.yml</code> maps changed paths to labels, so a pull request touching a check's workflow, docs or module gets its category label without anyone choosing it. The workflow uses <code>pull_request</code>, because GitHub blocks <code>pull_request_target</code> on public repositories by default. A fork's token cannot add labels, so the job skips pull requests from forks.</li>
