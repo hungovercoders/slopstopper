@@ -212,7 +212,9 @@ Three rules keep a run from costing more than its verdict is worth:
   longer.
 - **A passing workflow starts nothing else.**
   [`ss-workflow-failure-issue.yml`](../../.github/workflows/ss-workflow-failure-issue.yml)
-  starts a job only when a workflow fails on `main`. It closes a
+  starts a job only when a workflow fails on `main`: a failed run, one
+  that timed out or could not start, or one cancelled because a job ran
+  past its time limit (any other cancellation raises nothing). It closes a
   recovered workflow's issue in a daily sweep, which looks a workflow up
   only while its issue is open; `gh workflow run
   ss-workflow-failure-issue.yml` sweeps now. A check's own issue

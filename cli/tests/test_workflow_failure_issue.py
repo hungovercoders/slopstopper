@@ -25,13 +25,23 @@ RUN_URL = "https://github.com/o/r/actions/runs/1"
 
 HARNESS = """
 const issues = %(issues)s;
+const jobs = %(jobs)s;
+const annotations = %(annotations)s;
 const calls = [];
-const github = { rest: { issues: {
-  listForRepo: async () => ({ data: issues }),
-  create: async (args) => { calls.push(['create', args.title]); },
-  createComment: async (args) => { calls.push(['comment', args.issue_number]); },
-  addLabels: async (args) => { calls.push(['label', args.issue_number, ...args.labels]); },
-}}};
+const github = {
+  paginate: async (method, args) => method(args),
+  rest: {
+    issues: {
+      listForRepo: async () => ({ data: issues }),
+      create: async (args) => { calls.push(['create', args.title, args.body]); },
+      createComment: async (args) => { calls.push(['comment', args.issue_number]); },
+      addLabels: async (args) => { calls.push(['label', args.issue_number, ...args.labels]); },
+    },
+    actions: { listJobsForWorkflowRun: async () => jobs },
+    checks: { listAnnotations: async (args) => ({ data: annotations[args.check_run_id] || [] }) },
+  },
+};
+console.log = () => {};
 const context = {
   repo: { owner: 'o', repo: 'r' },
   serverUrl: 'https://github.com',
@@ -39,7 +49,7 @@ const context = {
 };
 (async () => {
 %(script)s
-})().then(() => console.log(JSON.stringify(calls)));
+})().then(() => process.stdout.write(JSON.stringify(calls)));
 """
 
 
@@ -47,16 +57,21 @@ def _raise_issue_script() -> str:
     return yaml_block(WORKFLOW, "script", step="Create or update issue for failed workflow run")
 
 
-def _fail(tmp_path, workflow_file: str, name: str, open_issues: list[dict]) -> list:
+def _fail(tmp_path, workflow_file: str, name: str, open_issues: list[dict], conclusion: str = "failure",
+          jobs: list[dict] | None = None, annotations: dict[int, list[dict]] | None = None,
+          bodies: bool = False) -> list:
     run = {
-        "name": name, "id": 1, "html_url": RUN_URL, "head_sha": "abcdef1234",
+        "name": name, "id": 1, "html_url": RUN_URL, "head_sha": "abcdef1234", "conclusion": conclusion,
         "head_branch": "main", "path": f".github/workflows/{workflow_file}",
     }
     js = tmp_path / "harness.js"
     js.write_text(HARNESS % {"issues": json.dumps(open_issues), "run": json.dumps(run),
+                             "jobs": json.dumps(jobs or []), "annotations": json.dumps(annotations or {}),
                              "script": _raise_issue_script()})
     out = subprocess.run(["node", str(js)], capture_output=True, text=True, check=True)
-    return json.loads(out.stdout)
+    calls = json.loads(out.stdout)
+    # A created issue is ['create', title, body]; most tests only ask whether one was.
+    return calls if bodies else [call[:2] if call[0] == "create" else call for call in calls]
 
 
 def _check_issue(number: int, check: str, workflow_file: str) -> dict:
@@ -98,6 +113,52 @@ def test_a_repeat_failure_comments_on_its_existing_failure_issue(tmp_path):
                   [CWV_ISSUE, existing])
     # An issue from before the label shipped is relabelled, then commented on.
     assert calls == [["label", 9, "slopstopper"], ["comment", 9]]
+
+
+# ── a run that timed out, could not start, or was cancelled ───────
+
+SMOKE_FILE = "ss-reliability-smoke-tests.yml"
+SMOKE_NAME = "SlopStopper · Reliability Smoke Tests"
+SMOKE_TITLE = f"❌ Workflow Failure: {SMOKE_NAME}"
+TIMEOUT_NOTE = {"message": "The job has exceeded the maximum execution time of 30m0s"}
+
+
+def test_a_job_stopped_by_its_time_limit_raises_an_issue(tmp_path):
+    """`timeout-minutes` ends the job cancelled, and its run with it, so a
+    check that hangs on main on every run was never reported."""
+    calls = _fail(tmp_path, SMOKE_FILE, SMOKE_NAME, [], conclusion="cancelled",
+                  jobs=[{"id": 4, "conclusion": "success"}, {"id": 5, "conclusion": "cancelled"}],
+                  annotations={5: [TIMEOUT_NOTE]}, bodies=True)
+    assert [call[:2] for call in calls] == [["create", SMOKE_TITLE]]
+    assert "workflow timed out on the `main` branch" in calls[0][2]
+
+
+def test_a_run_that_was_only_cancelled_raises_nothing(tmp_path):
+    """A newer push or a person cancelled it: no verdict on the workflow."""
+    calls = _fail(tmp_path, SMOKE_FILE, SMOKE_NAME, [], conclusion="cancelled",
+                  jobs=[{"id": 5, "conclusion": "cancelled"}],
+                  annotations={5: [{"message": "The operation was canceled."}]})
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("conclusion", "wording"),
+    [("timed_out", "timed out"), ("startup_failure", "could not start"), ("failure", "failed")],
+)
+def test_the_issue_says_what_happened(tmp_path, conclusion, wording):
+    calls = _fail(tmp_path, SMOKE_FILE, SMOKE_NAME, [], conclusion=conclusion, bodies=True)
+    assert [call[:2] for call in calls] == [["create", SMOKE_TITLE]]
+    assert f"workflow {wording} on the `main` branch" in calls[0][2]
+
+
+def test_the_raise_job_starts_only_for_this_repos_own_main():
+    """A pull request from a fork's `main` has `head_branch == 'main'`."""
+    text = WORKFLOW.read_text()
+    condition = text[text.index("  raise-issue:"):text.index("    runs-on:")]
+    assert "github.event.workflow_run.event != 'pull_request'" in condition
+    assert "github.event.workflow_run.head_repository.full_name == github.repository" in condition
+    for conclusion in ("failure", "timed_out", "startup_failure", "cancelled"):
+        assert f'"{conclusion}"' in condition
 
 
 # ── the recovery sweep ────────────────────────────────────────────
@@ -200,7 +261,7 @@ def test_no_job_starts_for_a_workflow_that_passed():
     text = WORKFLOW.read_text()
     jobs = text[text.index("\njobs:"):]
     raise_job, sweep_job = jobs.split("\n  close-recovered:")
-    assert "github.event.workflow_run.conclusion == 'failure'" in raise_job
+    assert "github.event.workflow_run.conclusion)" in raise_job and '"success"' not in raise_job
     assert "if: github.event_name != 'workflow_run'" in sweep_job
     assert "conclusion == 'success'" not in text.split("\njobs:")[1].split("steps:")[0]
     assert "  schedule:\n" in text and "  workflow_dispatch:\n" in text
