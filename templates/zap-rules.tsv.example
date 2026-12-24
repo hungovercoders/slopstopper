@@ -13,7 +13,7 @@
 # header-only alerts to accept.
 # An alert on a URL your host answers itself (Cloudflare's /cdn-cgi/…)?
 # Add a fourth field, a path, and the row applies there only:
-#   <rule>\tIGNORE\t# why\t/cdn-cgi/rum
+#   <rule>\tIGNORE\t# why\t/cdn-cgi/*
 #
 # Honoured by slopstopper's dast:analyze task AND by the DAST gate
 # (cli/slopstopper/dast_gate.py), which names the entry behind each

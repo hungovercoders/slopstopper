@@ -97,10 +97,11 @@ allows one origin that is not this site:
 This is not an entry under `## Exceptions`, on purpose. An exception tells
 the DAST gate to let Medium CSP findings through on its path, and a
 site-wide one would do that for every page. The baseline gets no such
-allowance: a CSP finding on it fails DAST like any other. The one finding
-the beacon brings is on Cloudflare's own `/cdn-cgi/rum`, which the Worker
-never serves and so cannot put headers on; `.zap/rules.tsv` accepts
-"CSP Header Not Set" on that path alone. Every per-path
+allowance: a CSP finding on it fails DAST like any other. The one accepted
+finding is on Cloudflare's own `/cdn-cgi/` paths, which the scan requests
+because pages like this one name them. The Worker never serves those and so
+cannot put headers on them; `.zap/rules.tsv` accepts "CSP Header Not Set"
+under `/cdn-cgi/` alone. Every per-path
 entry below repeats the baseline origin, because a per-path policy
 replaces the site-wide one rather than adding to it.
 

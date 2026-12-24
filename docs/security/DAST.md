@@ -113,15 +113,15 @@ Every other CSP alert, `10055-6` (style-src unsafe-inline) included, keeps block
 
 ### URLs the Host Serves
 
-Some URLs under your domain are answered by the host or CDN before your site sees the request, so your headers are never on them. Cloudflare's `/cdn-cgi/` is the common case: once Cloudflare Web Analytics runs, the scan reaches `/cdn-cgi/rum` and reports **CSP Header Not Set** on it. You cannot fix that, and a site-wide `10038-1` row would stop the scan noticing a missing policy on your own pages.
+Some URLs under your domain are answered by the host or CDN before your site sees the request, so your headers are never on them. Cloudflare's `/cdn-cgi/` is the common case. The scan requests every path it finds in a page, including one the page only mentions in its text, so a docs page that names a path under `/cdn-cgi/` is enough for the scan to request it and report **CSP Header Not Set** on Cloudflare's answer. You cannot fix that, and a site-wide `10038-1` row would stop the scan noticing a missing policy on your own pages.
 
 Add a fourth tab-separated field, a path or glob, and the row applies there only:
 
 ```tsv
-10038-1	IGNORE	# Cloudflare answers /cdn-cgi/ itself, so the site's headers are never on it	/cdn-cgi/rum
+10038-1	IGNORE	# Cloudflare answers /cdn-cgi/ itself, so the site's headers are never on it	/cdn-cgi/*
 ```
 
-The gate reports the finding as accepted by `10038-1 on /cdn-cgi/rum` and still blocks the same alert on any other path. Name the alert and the narrowest path that covers it; `*` matches across `/`, so `/cdn-cgi/*` is every URL under that prefix.
+The gate reports each finding as accepted by `10038-1 on /cdn-cgi/*` and still blocks the same alert on any other path. Take the path from the report, not from memory: the scan requests what it read, punctuation included, so a path can end in a comma. `*` matches across `/`, so `/cdn-cgi/*` is every URL under that prefix.
 
 ### Disable DAST Checking
 
