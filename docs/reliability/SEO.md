@@ -26,6 +26,7 @@ The head is everything before the first element that belongs in the body, so a p
 - `og:image` (skip it with `SEO_REQUIRE_OG_IMAGE=0`)
 - `og:url` and `og:image` are absolute `http(s)` URLs. A share crawler reads them away from the page, so a relative `og.png` names no image.
 - If `og:image` is present and `SEO_VERIFY_OG_IMAGE` is not `0`, the script HEAD-fetches the URL and asserts a 200 response with an `image/*` content type.
+- On a run against `localhost`, a share image on the site's own origin (the one `og:url` or the canonical names) is fetched from the build under test, not from production: the build is what is being audited, and production may not carry a new image yet. An image on another origin, and every image on a deployed run, is fetched where the tag points. `SEO_OG_IMAGE_BASE` (`--og-image-base`) sets the origin to fetch from explicitly.
 
 **Twitter Card**
 

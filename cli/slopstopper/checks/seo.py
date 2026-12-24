@@ -291,17 +291,52 @@ def _verify_image(key: str, url: str, og_image_base: Optional[str], issues: list
     }
 
 
-def _verify_images(tags: dict[str, str], og_image_base: Optional[str], issues: list[str]) -> Optional[dict]:
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _local_build_origin(page_url: str, tags: dict[str, str]) -> Optional[str]:
+    """The origin to fetch the site's own share image from on a local run.
+
+    A built site names its share image by its production URL. Audited on
+    localhost, the image to verify is the one in the build, which
+    production may not carry yet; fetching production would judge the
+    last deploy. So when the URL under test is a loopback address, an
+    image on the origin the page itself declares (`og:url`, canonical) is
+    requested from the build. An image on any other origin (a CDN) is
+    fetched where it is, as is every image on a deployed run.
+    """
+    under_test = urllib.parse.urlparse(page_url)
+    if under_test.hostname not in _LOOPBACK_HOSTS:
+        return None
+    return f"{under_test.scheme}://{under_test.netloc}"
+
+
+def _declared_hosts(tags: dict[str, str]) -> set[str]:
+    hosts = {urllib.parse.urlparse(tags[key].strip()).netloc.lower() for key in ("og:url", "canonical")}
+    return hosts - {""}
+
+
+def _verify_images(
+    tags: dict[str, str], og_image_base: Optional[str], issues: list[str], page_url: str = ""
+) -> Optional[dict]:
     """Fetch `og:image`, and `twitter:image` where it names another file.
     Returns the og:image result for the report. A URL that is not absolute
     is already an issue and is not requested."""
     og_image = tags["og:image"].strip()
     twitter_image = tags["twitter:image"].strip()
+    local = _local_build_origin(page_url, tags)
+    own_hosts = _declared_hosts(tags)
+
+    def base_for(url: str) -> Optional[str]:
+        if og_image_base:
+            return og_image_base
+        return local if urllib.parse.urlparse(url).netloc.lower() in own_hosts else None
+
     og_check: Optional[dict] = None
     if _is_absolute_http(og_image):
-        og_check = _verify_image("og:image", og_image, og_image_base, issues)
+        og_check = _verify_image("og:image", og_image, base_for(og_image), issues)
     if _is_absolute_http(twitter_image) and twitter_image != og_image:
-        _verify_image("twitter:image", twitter_image, og_image_base, issues)
+        _verify_image("twitter:image", twitter_image, base_for(twitter_image), issues)
     return og_check
 
 
@@ -341,7 +376,7 @@ def _check_page(
 
     image_check: Optional[dict] = None
     if verify_og_image:
-        image_check = _verify_images(tags, og_image_base, issues)
+        image_check = _verify_images(tags, og_image_base, issues, page_url)
 
     return {
         "url": page_url,
@@ -382,7 +417,7 @@ def _append_image_check(lines: list[str], image_check: dict) -> None:
     lines.append(f"**og:image fetch:** {icon} `{image_check['url']}` ({image_check['detail']})")
     if image_check.get("original_url"):
         lines.append(
-            f"  _(origin rewritten from `{image_check['original_url']}` via `SEO_OG_IMAGE_BASE`)_"
+            f"  _(the page names `{image_check['original_url']}`; fetched from the build under test)_"
         )
     lines.append("")
 

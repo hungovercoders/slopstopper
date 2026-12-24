@@ -91,6 +91,7 @@
   <li><code>og:image</code> (skip it with <code>SEO_REQUIRE_OG_IMAGE=0</code>)</li>
   <li><code>og:url</code> and <code>og:image</code> are absolute <code>http(s)</code> URLs. A share crawler reads them away from the page, so a relative <code>og.png</code> names no image.</li>
   <li>If <code>og:image</code> is present and <code>SEO_VERIFY_OG_IMAGE</code> is not <code>0</code>, the script HEAD-fetches the URL and asserts a 200 response with an <code>image/*</code> content type.</li>
+  <li>On a run against <code>localhost</code>, a share image on the site's own origin (the one <code>og:url</code> or the canonical names) is fetched from the build under test, not from production: the build is what is being audited, and production may not carry a new image yet. An image on another origin, and every image on a deployed run, is fetched where the tag points. <code>SEO_OG_IMAGE_BASE</code> (<code>--og-image-base</code>) sets the origin to fetch from explicitly.</li>
 </ul>
 <p><strong>Twitter Card</strong></p>
 <ul>

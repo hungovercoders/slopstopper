@@ -537,3 +537,31 @@ def test_a_relative_canonical_is_noted_not_failed(monkeypatch):
     result = _check(monkeypatch, html)
     assert result["issues"] == []
     assert any("canonical" in note for note in result["notes"])
+
+
+# ── a local run verifies the build's own share image ─────────────
+
+
+def _local_check(monkeypatch, html: str, base: str = "http://127.0.0.1:8080") -> list[str]:
+    fetched: list[str] = []
+    monkeypatch.setattr(seo, "_fetch", lambda url: (200, "text/html", html))
+    monkeypatch.setattr(seo, "_head_ok", lambda url: (fetched.append(url), (True, "image/png"))[1])
+    assert seo._check_page(base, "/", True, True)["issues"] == []
+    return fetched
+
+
+def test_a_local_run_fetches_the_sites_own_image_from_the_build(monkeypatch):
+    """The page names `https://example.com/og.png`. Audited on localhost,
+    the image to verify is the one in the build, which production may not
+    carry yet."""
+    assert _local_check(monkeypatch, f"<head>{_TAGS}</head>") == ["http://127.0.0.1:8080/og.png"]
+    assert _local_check(monkeypatch, f"<head>{_TAGS}</head>", "http://localhost:3000") == ["http://localhost:3000/og.png"]
+
+
+def test_a_local_run_leaves_an_image_on_another_origin_where_it_is(monkeypatch):
+    html = "<head>" + _TAGS.replace("https://example.com/og.png", "https://cdn.example.net/og.png") + "</head>"
+    assert _local_check(monkeypatch, html) == ["https://cdn.example.net/og.png"]
+
+
+def test_a_deployed_run_fetches_the_image_the_tag_names(monkeypatch):
+    assert _local_check(monkeypatch, f"<head>{_TAGS}</head>", "https://preview.example.dev") == ["https://example.com/og.png"]
