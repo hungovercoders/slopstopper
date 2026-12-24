@@ -95,7 +95,7 @@ slopstopper run reliability:sitemap -- http://localhost:8099</code></pre></div>
 ✅ robots.txt is present and healthy.
   ✅ http://localhost:8099/llms.txt
 ✅ llms.txt is present and well-formed.
-  ✓  1 [chromium] › .ss/.run/tests/broken-links.spec.ts:27:7 › Broken Link Checks › internal links return successful responses (82ms)
+  ✓  1 [chromium] › .ss/.run/tests/broken-links.spec.ts:56:9 › Broken Link Checks › /: internal links return successful responses (82ms)
   1 passed (407ms)
 🗺️ sitemap completeness audit against: http://localhost:8099
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -133,8 +133,8 @@ slopstopper run reliability:sitemap -- http://localhost:8099</code></pre></div>
 <h3 id="5-point-a-link-at-a-page-that-is-not-there">5. Point a link at a page that is not there</h3>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>sed -i.bak 's|href="history.html"|href="missing.html"|' app/index.html &amp;&amp; rm app/index.html.bak</code></pre></div>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>slopstopper run reliability:broken-links -- http://localhost:8099</code></pre></div>
-<div class="codeblock codeblock--out" tabindex="0"><pre><code>  ✘  1 [chromium] › .ss/.run/tests/broken-links.spec.ts:27:7 › Broken Link Checks › internal links return successful responses (89ms)
-    Error: /missing.html returned 404
+<div class="codeblock codeblock--out" tabindex="0"><pre><code>  ✘  1 [chromium] › .ss/.run/tests/broken-links.spec.ts:56:9 › Broken Link Checks › /: internal links return successful responses (89ms)
+    Error: /missing.html returned 404 (linked from /)
   1 failed</code></pre></div>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>git checkout app/index.html
 rm -rf test-results</code></pre></div>

@@ -165,6 +165,8 @@ Ships under `api`, and under `ui` once the repo shows an API (see [profiles](../
 
 The broken-link check can run against any site you provide via `BROKEN_LINKS_TEST_URL`.
 It visits each path in `BROKEN_LINKS_PAGES`, collects all anchor links, keeps only same-origin HTTP(S) links, then asserts each destination returns a non-4xx/5xx status.
+Each page is its own test, so pages are scanned in parallel (see [Pages checked at once](#pages-checked-at-once)) and a failure names the page: `/missing.html returned 404 (linked from /about)`.
+A page's links are requested eight at a time with 15 seconds each, and the test's time limit grows with the number of links, so a page with hundreds of them is not cut off at Playwright's default 30 seconds. A link that does not answer in time is reported as broken.
 External links are intentionally skipped to reduce noise from third-party outages,
 rate limits, or bot protections outside your control.
 

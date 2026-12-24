@@ -64,7 +64,7 @@ slopstopper run reliability:sitemap -- http://localhost:8099
 ✅ robots.txt is present and healthy.
   ✅ http://localhost:8099/llms.txt
 ✅ llms.txt is present and well-formed.
-  ✓  1 [chromium] › .ss/.run/tests/broken-links.spec.ts:27:7 › Broken Link Checks › internal links return successful responses (82ms)
+  ✓  1 [chromium] › .ss/.run/tests/broken-links.spec.ts:56:9 › Broken Link Checks › /: internal links return successful responses (82ms)
   1 passed (407ms)
 🗺️ sitemap completeness audit against: http://localhost:8099
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -169,8 +169,8 @@ slopstopper run reliability:broken-links -- http://localhost:8099
 ```
 
 ```
-  ✘  1 [chromium] › .ss/.run/tests/broken-links.spec.ts:27:7 › Broken Link Checks › internal links return successful responses (89ms)
-    Error: /missing.html returned 404
+  ✘  1 [chromium] › .ss/.run/tests/broken-links.spec.ts:56:9 › Broken Link Checks › /: internal links return successful responses (89ms)
+    Error: /missing.html returned 404 (linked from /)
   1 failed
 ```
 

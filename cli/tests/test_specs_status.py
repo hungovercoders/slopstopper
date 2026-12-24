@@ -194,3 +194,66 @@ def test_smoke_passes_a_page_whose_assets_all_load(site, tmp_path):
     home = _html('<script src="/app.js"></script>')
     proc = _run("reliability:smoke", site(_asset_site(home, **{"app.js": b"document.title='ok'"})), tmp_path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+# ── broken-links: one test a page, links in batches, the source named ─
+
+
+def _many_links(count: int) -> dict[str, bytes]:
+    links = " ".join(f'<a href="/p{n}">p{n}</a>' for n in range(count))
+    pages = {"/": _page("Home", NAV, links), "/about/": _page("About", NAV)}
+    pages.update({f"/p{n}": _page(f"P{n}", NAV) for n in range(count)})
+    return pages
+
+
+def test_broken_links_scans_each_page_as_its_own_test(site, tmp_path):
+    """One test for the whole site ran every page and link in sequence and
+    could not be spread over workers."""
+    proc = _run("reliability:broken-links", site(HEALTHY), tmp_path, BROKEN_LINKS_PAGES="/,/about/")
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 0, out
+    assert "2 passed" in out
+    assert "/about/: internal links return successful responses" in out
+
+
+def test_broken_links_names_the_page_that_carries_the_dead_link(site, tmp_path):
+    proc = _run("reliability:broken-links", site(DEAD_LINK), tmp_path, BROKEN_LINKS_PAGES="/,/about/")
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 1, out
+    assert "/dead returned 404 (linked from /)" in out
+    assert "1 failed" in out and "1 passed" in out
+
+
+def test_broken_links_gets_through_a_page_of_many_links_on_a_slow_server(tmp_path):
+    """120 links at 300 ms each is 36 s in sequence: over the 30 s test
+    timeout, which was then reported as a verdict on the site."""
+    import time
+
+    pages = _many_links(120)
+
+    class Slow(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            path = self.path.split("?", 1)[0]
+            if path.startswith("/p"):
+                time.sleep(0.3)
+            body = pages.get(path)
+            self.send_response(200 if body else 404)
+            body = body or b"gone"
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        started = time.monotonic()
+        proc = _run("reliability:broken-links", f"http://127.0.0.1:{server.server_port}", tmp_path)
+        elapsed = time.monotonic() - started
+    finally:
+        server.shutdown()
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert elapsed < 30, f"took {elapsed:.0f}s; the links are not being requested in batches"
