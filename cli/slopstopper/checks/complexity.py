@@ -38,8 +38,8 @@ production code.
 Exit codes:
   0: analysis completed, no function over `max_ccn`
   1: a function exceeds `max_ccn`
-  2: lizard is not installed, or arguments were passed (this check
-      takes none)
+  2: lizard is not installed or did not finish (any non-zero exit),
+      or arguments were passed (this check takes none)
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ from pathlib import Path
 
 from slopstopper import config, output
 from slopstopper.checks import _report, _tools
-from slopstopper.checks._contract import reject_extra_args
+from slopstopper.checks._contract import reject_extra_args, scan_incomplete, stderr_tail_md
 
 REPORT_DIR = Path(".ss/reports/complexity")
 REPORT_CSV = REPORT_DIR / "complexity-report.csv"
@@ -106,7 +106,7 @@ _LIZARD_INSTALL_HELP = (
 def _lizard_available() -> bool:
     try:
         result = subprocess.run(
-            [sys.executable, "-m", "lizard", "--version"],
+            [sys.executable, "-P", "-m", "lizard", "--version"],
             capture_output=True,
             text=True,
             check=False,
@@ -137,13 +137,32 @@ def _lizard_patterns(excludes: tuple[str, ...], ignored: list[str]) -> list[str]
     return patterns
 
 
+class LizardFailed(Exception):
+    """lizard exited non-zero: it did not finish, so there is no result."""
+
+    def __init__(self, returncode: int, stderr: str):
+        super().__init__(f"lizard exited {returncode}")
+        self.returncode = returncode
+        self.stderr_tail = stderr.strip().splitlines()[-15:]
+
+
 def _run_lizard() -> str:
-    """Invoke `python -m lizard . -x ... --csv` and return stdout."""
-    cmd = [sys.executable, "-m", "lizard", "."]
+    """Invoke `python -P -m lizard . -x ... --csv` and return stdout.
+
+    `-P` keeps the repo out of lizard's import path: without it a file at
+    the repo root named like a stdlib module (`hashlib.py`, `types.py`)
+    is imported in the real one's place and lizard dies. `-i -1` makes
+    the exit code mean "lizard ran", not "there were warnings", so any
+    non-zero exit is a scan that did not finish and raises LizardFailed.
+    """
+    cmd = [sys.executable, "-P", "-m", "lizard", "."]
     for pattern in _lizard_patterns(_excludes(), _gitignored()):
         cmd += ["-x", pattern]
-    cmd.append("--csv")
-    return subprocess.run(cmd, capture_output=True, text=True, check=False).stdout
+    cmd += ["-i", "-1", "--csv"]
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise LizardFailed(result.returncode, result.stderr)
+    return result.stdout
 
 
 def _parse_csv_rows(csv_text: str) -> list[tuple]:
@@ -238,6 +257,10 @@ def _build_md_report(rows: list[tuple], max_ccn: int) -> str:
     md += "## Summary\n\n"
     md += _format_summary_section(summary)
     md += _format_high_complexity_section(rows, max_ccn)
+    md += "## Not analysed\n\n"
+    md += "Files matching these patterns are left out, along with everything `.gitignore` ignores:\n\n"
+    md += "".join(f"- `{pattern}`\n" for pattern in _excludes()) + "\n"
+    md += "Add to the list with `hygiene.complexity.exclude` in `.slopstopper.yml`.\n\n"
     md += "## Guidelines\n\n"
     md += "- **Cyclomatic Complexity (CCN)**: Measure of code complexity based on decision points\n"
     md += f"  - **Threshold**: any function with CCN > {max_ccn} fails the check and must be refactored\n"
@@ -265,7 +288,17 @@ def run(args: list[str] | None = None) -> int:
     output.running("Analyzing code complexity…")
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
-    csv_text = _run_lizard()
+    try:
+        csv_text = _run_lizard()
+    except LizardFailed as e:
+        # An empty result from a crashed run would read as "no complex
+        # functions". Drop any earlier report so it is not taken for this run's.
+        REPORT_CSV.unlink(missing_ok=True)
+        return scan_incomplete(
+            REPORT_DIR, REPORT_MD, "Code Complexity Analysis Report",
+            f"lizard exited {e.returncode} before producing a result, so no function was analysed.\n\n"
+            + stderr_tail_md("lizard", e.stderr_tail),
+        )
     REPORT_CSV.write_text(csv_text)
 
     rows = _parse_csv_rows(csv_text)

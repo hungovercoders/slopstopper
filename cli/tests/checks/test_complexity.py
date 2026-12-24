@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -261,3 +262,69 @@ def test_config_exclude_adds_to_the_defaults(scope_repo, write_config):
     assert "src/legacy/old.js" not in scanned
     assert "main_test.go" not in scanned
     assert "src/site.js" in scanned
+
+
+# ── a lizard run that does not finish (real lizard, temp git repo) ──
+
+
+def _branchy(name: str, branches: int = 31) -> str:
+    body = "".join(f"    if x == {i}:\n        return {i}\n" for i in range(branches))
+    return f"def {name}(x):\n{body}    return -1\n"
+
+
+@pytest.fixture
+def complex_repo(git_repo):
+    if not complexity._lizard_available():
+        pytest.skip("lizard not installed")
+    Path("app.py").write_text(_branchy("big"))
+    return git_repo
+
+
+def test_a_repo_file_named_like_a_stdlib_module_does_not_break_the_scan(complex_repo):
+    """lizard used to import the repo's `hashlib.py` in place of the real
+    one and die, and its empty output read as "no complex functions"."""
+    assert complexity.run([]) == 1
+    Path("hashlib.py").write_text('def md5_hex(d):\n    return "x"\n')
+    assert complexity.run([]) == 1
+    assert "big" in complexity.REPORT_MD.read_text()
+
+
+def test_a_shadowed_module_lizard_needs_at_startup_is_not_reported_as_missing(complex_repo):
+    Path("types.py").write_text("x = 1\n")
+    assert complexity._lizard_available() is True
+    assert complexity.run([]) == 1
+
+
+def test_a_lizard_crash_is_could_not_run_not_a_pass(complex_repo, monkeypatch, capsys):
+    def crashed():
+        raise complexity.LizardFailed(1, "Traceback (most recent call last):\nMemoryError\n")
+
+    complexity.REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    complexity.REPORT_CSV.write_text("stale\n")
+    monkeypatch.setattr(complexity, "_run_lizard", crashed)
+    assert complexity.run([]) == 2
+    report = complexity.REPORT_MD.read_text()
+    assert "Scan did not complete" in report and "MemoryError" in report
+    assert not complexity.REPORT_CSV.exists()
+
+
+def test_run_lizard_raises_when_lizard_exits_non_zero(complex_repo, monkeypatch):
+    real = subprocess.run
+
+    def failing(cmd, **kwargs):
+        if "--csv" in cmd:
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="boom\n")
+        return real(cmd, **kwargs)
+
+    monkeypatch.setattr(complexity.subprocess, "run", failing)
+    with pytest.raises(complexity.LizardFailed) as e:
+        complexity._run_lizard()
+    assert e.value.stderr_tail == ["boom"]
+
+
+def test_the_report_names_what_was_left_out(complex_repo, write_config):
+    write_config("hygiene:\n  complexity:\n    exclude: ['src/legacy/*']\n")
+    complexity.run([])
+    report = complexity.REPORT_MD.read_text()
+    assert "## Not analysed" in report
+    assert "`src/legacy/*`" in report and "`*_test.go`" in report
