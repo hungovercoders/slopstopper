@@ -57,7 +57,10 @@ test.describe('Accessibility Audit', () => {
 
   for (const { path, label } of pagesToAudit) {
     test(`${label} meets accessibility threshold`, async ({ page }) => {
-      await page.goto(pageUrl(path));
+      const response = await page.goto(pageUrl(path));
+      // Auditing the server's error page would pass for a page that is gone.
+      expect(response, `${label}: page should respond`).not.toBeNull();
+      expect(response!.status(), `${label}: page should answer 2xx/3xx, got ${response!.status()}`).toBeLessThan(400);
       await page.waitForLoadState('networkidle');
 
       const results = await new AxeBuilder({ page })

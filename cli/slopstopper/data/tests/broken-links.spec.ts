@@ -25,11 +25,23 @@ test.describe('Broken Link Checks', () => {
   test.use({ baseURL: targetUrl });
 
   test('internal links return successful responses', async ({ page, request }) => {
-    const root = pageUrl('/');
+    const configuredRoot = pageUrl('/');
     const links = new Set<string>();
+    const unreachablePages: string[] = [];
 
     for (const path of pagesToScan) {
-      await page.goto(pageUrl(path));
+      const response = await page.goto(pageUrl(path));
+      // A page that does not answer has no links to collect, and an empty
+      // list would read as "no broken links".
+      if (!response || response.status() >= 400) {
+        unreachablePages.push(`${path} returned ${response ? response.status() : 'no response'}`);
+        continue;
+      }
+      // The base may redirect to another origin (http to https, apex to
+      // www). The site is then wherever the browser landed, so links are
+      // judged against that origin as well as the configured one.
+      const landedRoot = configuredRoot.replace(new URL(configuredRoot).origin, new URL(page.url()).origin);
+
       const hrefs = await page.locator('a[href]').evaluateAll((anchors) =>
         anchors
           .map((a) => a.getAttribute('href'))
@@ -44,20 +56,24 @@ test.describe('Broken Link Checks', () => {
         const resolved = new URL(href, page.url());
         // Off-site, or on this host but outside the base path (another
         // project's site under the same github.io origin): not ours to check.
-        if (!resolved.href.startsWith(root)) {
+        if (!resolved.href.startsWith(configuredRoot) && !resolved.href.startsWith(landedRoot)) {
           continue;
         }
 
-        // Fragments do not affect HTTP retrieval, so only pathname+query are checked.
-        links.add(`${resolved.pathname}${resolved.search}`);
+        // Fragments do not affect HTTP retrieval, so the link is checked without one.
+        resolved.hash = '';
+        links.add(resolved.href);
       }
     }
 
+    expect(unreachablePages, `page(s) to scan did not load:\n${unreachablePages.join('\n')}`).toEqual([]);
+
     const brokenLinks: string[] = [];
-    for (const linkPath of links) {
-      const response = await request.get(linkPath);
+    for (const link of links) {
+      const response = await request.get(link);
       if (response.status() >= 400) {
-        brokenLinks.push(`${linkPath} returned ${response.status()}`);
+        const url = new URL(link);
+        brokenLinks.push(`${url.pathname}${url.search} returned ${response.status()}`);
       }
     }
 
