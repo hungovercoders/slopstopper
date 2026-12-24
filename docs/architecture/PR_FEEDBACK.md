@@ -81,6 +81,14 @@ last `slopstopper run` recorded (0 pass, 1 fail, 2 error), and `fail`
 when none was recorded, so a miswired workflow over-reports rather than
 silently greenwashing.
 
+A workflow passes `--status` from its check step's outcome, which is
+success or failure: it cannot tell a finding (exit 1) from a check that
+could not run (exit 2: a missing tool, a scanner that died). `emit` can,
+from the recorded exit code, so a `--status fail` over a recorded 2 is
+posted as `⚠️ could not run`, and `emit --target issue` neither opens
+nor closes an issue for it. The job still fails: a check that did not
+run is not a pass.
+
 A report too long for one comment (GitHub rejects a body over 65,536
 characters and posts nothing) is cut at a line end, with a line saying
 the full report is in the run's artifacts. `emit` exits 2 when it could

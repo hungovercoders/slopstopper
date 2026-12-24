@@ -22,6 +22,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = REPO_ROOT / ".github/workflows"
+TASKFILE = REPO_ROOT / "Taskfile.ss.yml"
 ACTIONS_DIR = REPO_ROOT / ".github/actions"
 
 # Not built on the composite actions: they aren't checks and don't need the
@@ -516,3 +517,39 @@ def test_only_checks_a_deploy_runs_skip_the_push():
     leave main unchecked."""
     skipping = {w for w in WORKFLOWS if "SLOPSTOPPER_CHECKS_ON_DEPLOY" in _text(w)}
     assert skipping == _dispatched_by_cloudflare()
+
+
+# ── the comment's verdict can be read back from the run ───────────
+#
+# A workflow passes `--status` from its check step's outcome, which cannot
+# tell exit 1 (a finding) from exit 2 (could not run). `emit` reads the
+# exit code `slopstopper run` recorded to tell them apart, which only
+# works while the comment names the check the same job ran.
+
+_EMITS_A_COMMENT = re.compile(r"slopstopper emit (\S+) --target pr-comment")
+
+
+def _comment_checks() -> list[tuple[str, str]]:
+    found = []
+    for path in sorted(WORKFLOWS_DIR.glob("ss-*.yml")):
+        for check in sorted(set(_EMITS_A_COMMENT.findall(path.read_text(encoding="utf-8")))):
+            found.append((path.name, check))
+    return found
+
+
+def test_the_fixture_finds_comment_emitting_workflows():
+    assert len(_comment_checks()) > 20
+
+
+@pytest.mark.parametrize(("workflow", "check"), _comment_checks())
+def test_a_workflow_comments_on_the_check_its_own_job_ran(workflow, check):
+    text = (WORKFLOWS_DIR / workflow).read_text(encoding="utf-8")
+    ran_by_task = re.search(rf"task (?:-x )?ss:{re.escape(check)}(?:\s|\"|$)", text, re.M)
+    assert ran_by_task or f"slopstopper run {check}" in text, (
+        f"{workflow} posts a comment for {check} but does not run it, so `emit` has no "
+        "recorded exit code to tell a finding from a check that could not run"
+    )
+    shim = re.search(rf"^  {re.escape(check)}:\n(.*?)(?=^  \S)", TASKFILE.read_text(encoding="utf-8"), re.S | re.M)
+    assert shim and f"slopstopper run {check}" in shim.group(1), (
+        f"`task ss:{check}` does not call `slopstopper run {check}`, which is what records the exit code"
+    )

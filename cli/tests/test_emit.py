@@ -1065,6 +1065,30 @@ def test_the_status_defaults_to_what_the_last_run_exited_with(monkeypatch, code,
     assert seen["status"] == "warn"
 
 
+@pytest.mark.parametrize(
+    ("passed", "recorded", "reported"),
+    [
+        # What 22 workflows pass for any non-zero exit of their check step.
+        ("fail", 2, "error"),
+        ("fail", 1, "fail"),
+        # No record (the step never reached the check): over-report.
+        ("fail", None, "fail"),
+        ("pass", 0, "pass"),
+        ("error", 2, "error"),
+        ("warn", 2, "warn"),
+    ],
+)
+def test_a_check_that_could_not_run_is_not_reported_as_a_failed_check(monkeypatch, passed, recorded, reported):
+    """A workflow knows only that its check step failed. `--status fail`
+    for an exit 2 posted "failed" on the PR when nothing was measured."""
+    monkeypatch.setattr(emit, "last_exit", lambda name: recorded)
+    seen: dict = {}
+    monkeypatch.setattr(emit, "emit_pr_comment", lambda *a, **k: seen.update(k) or 0)
+    meta = {"report_path": "r.md", "comment_discriminator": "🔍"}
+    emit.emit("pr-comment", meta, check_name="security:sast", status=passed)
+    assert seen["status"] == reported
+
+
 def test_every_registered_check_declares_the_keys_for_a_pr_comment():
     import sys
     from slopstopper import checks

@@ -676,6 +676,23 @@ def status_from_last_exit(check_name: str | None) -> str:
     return _STATUS_BY_EXIT.get(code, "fail")
 
 
+def comment_status(status: str | None, check_name: str | None) -> str:
+    """The verdict a PR comment carries.
+
+    A workflow passes `--status` from its check step's outcome, which is
+    success or failure and nothing else: a check that exited 2 (a missing
+    tool, a scanner that died) reaches here as `fail`. The exit code the
+    run recorded tells the two apart, so a `fail` over a recorded 2 is
+    reported as `error`: the check could not run, which says nothing
+    about the repo. With no `--status`, the recorded code is the verdict.
+    """
+    if status is None:
+        return status_from_last_exit(check_name)
+    if status == "fail" and check_name and last_exit(check_name) == 2:
+        return "error"
+    return status
+
+
 # ── public dispatcher ────────────────────────────────────────────
 
 # The META keys each target reads. A check declares only those for the
@@ -718,7 +735,7 @@ def emit(
             report_path,
             meta["comment_discriminator"],
             check_name=check_name,
-            status=status or status_from_last_exit(check_name),
+            status=comment_status(status, check_name),
             on_pass=on_pass,
         )
     if target == "issue":
