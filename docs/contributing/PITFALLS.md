@@ -42,6 +42,12 @@ before; the rule is "do the obvious thing the obvious way."
   GitHub's six-hour limit. A check job takes the line every other check
   has, `${{ fromJSON(vars.SLOPSTOPPER_TIMEOUT_MINUTES || '30') }}`, so an
   adopter can raise it without editing a file a refresh rewrites.
+- **Hard-coding `runs-on: ubuntu-latest` or the branch `main` in a shipped
+  workflow.** A check job runs on `${{ vars.SLOPSTOPPER_RUNNER ||
+  'ubuntu-latest' }}`, so an adopter can stay on the previous image while
+  a tool catches up. The branch is named only in the forms
+  `installer._BRANCH_FORMS` rewrites for a repo whose default branch is
+  not `main`; `cli/tests/test_install_default_branch.py` fails on any other.
 - **Backgrounding a server with the step's output attached.** `server &`
   leaves the runner waiting five seconds after the step ends, in every
   job that does it. Send the output to a file under `$RUNNER_TEMP` and

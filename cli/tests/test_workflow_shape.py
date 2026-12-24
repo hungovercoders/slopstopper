@@ -553,3 +553,32 @@ def test_a_workflow_comments_on_the_check_its_own_job_ran(workflow, check):
     assert shim and f"slopstopper run {check}" in shim.group(1), (
         f"`task ss:{check}` does not call `slopstopper run {check}`, which is what records the exit code"
     )
+
+
+# ── the runner image and the source install ───────────────────────
+
+
+def _check_job_workflows() -> list[str]:
+    return sorted(p.name for p in WORKFLOWS_DIR.glob("ss-*.yml") if not p.name.endswith(".lock.yml"))
+
+
+@pytest.mark.parametrize("workflow", _check_job_workflows())
+def test_no_shipped_workflow_hard_codes_the_runner_image(workflow):
+    """When `ubuntu-latest` moved to a release Playwright did not know,
+    the only way out was to edit files a refresh rewrites. The small
+    `ubuntu-slim` jobs install nothing, so they are left alone."""
+    for line in (WORKFLOWS_DIR / workflow).read_text(encoding="utf-8").splitlines():
+        if line.strip().startswith("runs-on:"):
+            image = line.split("runs-on:", 1)[1].strip()
+            assert image in ("${{ vars.SLOPSTOPPER_RUNNER || 'ubuntu-latest' }}", "ubuntu-slim"), (
+                f"{workflow}: `runs-on: {image}` cannot be overridden without editing the file"
+            )
+
+
+def test_the_source_install_keys_on_slopstoppers_own_package():
+    """An adopter's monorepo with a Python package of its own under cli/
+    had it pip-installed in every job, and a failed install failed every check."""
+    action = (REPO_ROOT / ".github/actions/ss-setup/action.yml").read_text(encoding="utf-8")
+    assert "hashFiles('cli/slopstopper/__init__.py') != ''" in action
+    assert "hashFiles('cli/pyproject.toml')" not in action
+    assert (REPO_ROOT / "cli/slopstopper/__init__.py").is_file()

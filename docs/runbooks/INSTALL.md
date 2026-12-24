@@ -125,7 +125,7 @@ Most checks need nothing from you. For the rest:
 
 Deploy needs no secrets, because Cloudflare Workers Builds connects via the GitHub App.
 
-**Repo variables** (same page, Variables tab), both optional: `SLOPSTOPPER_CHECKS_ON_DEPLOY=true` skips the push-to-`main` run of the URL-driven checks once your deploys run them, and `SLOPSTOPPER_TIMEOUT_MINUTES` raises each check job's 30-minute limit. [What the outer loop leaves out](../architecture/README.md#what-the-outer-loop-leaves-out) says when to set each. A refresh never touches them.
+**Repo variables** (same page, Variables tab), all optional: `SLOPSTOPPER_CHECKS_ON_DEPLOY=true` skips the push-to-`main` run of the URL-driven checks once your deploys run them, `SLOPSTOPPER_TIMEOUT_MINUTES` raises each check job's 30-minute limit, and `SLOPSTOPPER_RUNNER` names the runner image the check jobs use in place of `ubuntu-latest`. [What the outer loop leaves out](../architecture/README.md#what-the-outer-loop-leaves-out) says when to set each. A refresh never touches them.
 
 **Thresholds** (complexity ceiling, doc size, entry-file token budgets and the rest) are keys in [`.slopstopper.yml.example`](../../.slopstopper.yml.example). Lighthouse budgets ship inside the wheel; override via `.ss/`.
 

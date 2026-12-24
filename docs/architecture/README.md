@@ -220,9 +220,20 @@ Three rules keep a run from costing more than its verdict is worth:
   ss-workflow-failure-issue.yml` sweeps now. A check's own issue
   (`emit --target issue`) still closes in the run that passes.
 
-Both are repository variables (`gh variable set <NAME> --body <value>`,
+`SLOPSTOPPER_RUNNER` names the image every check job runs on, where the
+default is `ubuntu-latest`. It is for the weeks after that label moves to
+a new release and a tool has not caught up: `gh variable set
+SLOPSTOPPER_RUNNER --body ubuntu-24.04`.
+
+All three are repository variables (`gh variable set <NAME> --body <value>`,
 or Settings → Secrets and variables → Actions → Variables), so a refresh,
 which rewrites the workflow files, leaves them alone.
+
+The workflows name the default branch: they run on pushes to it and open
+their issues for failures on it. `slopstopper install` reads the branch
+from the remote and, where it is not `main`, writes its name into the
+workflows it copies. After renaming the default branch, re-run the
+installer.
 
 ### How the Loops Work Together
 

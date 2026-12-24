@@ -471,6 +471,87 @@ def rewrite_without_task(target: Path) -> None:
     output.success(f"Post-processed {transformed} workflow(s) for --no-task mode (invocations rewritten to slopstopper-cli)")
 
 
+# ── the default branch ───────────────────────────────────────────
+#
+# The shipped workflows name `main`: they run on pushes to it and raise
+# their issues for failures on it. `on.push.branches` takes no expression,
+# so the name cannot be read at run time; the installer writes the repo's
+# own default branch into the copies instead. On a `master` or `develop`
+# repo no push check ever started, no issue was ever raised, and nothing
+# said why.
+
+ASSUMED_BRANCH = "main"
+
+# Every form in which a workflow names the branch.
+# cli/tests/test_install_default_branch.py fails when a workflow gains one
+# that none of these rewrites.
+_BRANCH_FORMS = (
+    re.compile(r"(?P<pre>branches: \[ ?\"?)main(?P<post>\"? ?\])"),
+    re.compile(r"(?P<pre>^ +branches:\n +- )main(?P<post>$)", re.M),
+    re.compile(r"(?P<pre>refs/heads/)main(?P<post>\b)"),
+    re.compile(r"(?P<pre>branch ?(?:==|=) ?')main(?P<post>')"),
+    re.compile(r"(?P<pre>github\.base_ref \|\| ')main(?P<post>')"),
+)
+_SAFE_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+
+
+def default_branch(target: Path) -> str | None:
+    """The repo's default branch as its remote reports it: what a clone
+    recorded, else what GitHub says. None when neither can be asked."""
+    if shutil.which("git") is None:
+        return None
+    head = _run(["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], target)
+    name = head.stdout.strip().removeprefix("origin/") if head.returncode == 0 else ""
+    if name:
+        return name
+    if shutil.which("gh") is None or not _run(["git", "remote"], target).stdout.strip():
+        return None
+    view = _run(["gh", "repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"], target)
+    return view.stdout.strip() or None if view.returncode == 0 else None
+
+
+def rewrite_default_branch(target: Path, branch: str) -> int:
+    """Name `branch` wherever the installed workflows name `main`. Returns
+    how many files changed."""
+    changed = 0
+    for path in sorted((target / suite.WORKFLOWS_DIR).glob("ss-*.yml")):
+        text = rewritten = _read(path)
+        for form in _BRANCH_FORMS:
+            rewritten = form.sub(lambda m: f"{m.group('pre')}{branch}{m.group('post')}", rewritten)
+        if rewritten != text:
+            _write(path, rewritten)
+            changed += 1
+    return changed
+
+
+def apply_default_branch(target: Path) -> None:
+    """Point the workflows at this repo's default branch, or say that they
+    assume `main` when the branch cannot be read and `main` is not here."""
+    branch = default_branch(target)
+    if branch is None:
+        if shutil.which("git") is None:
+            return
+        has_commits = _run(["git", "rev-parse", "--verify", "--quiet", "HEAD"], target).returncode == 0
+        has_main = _run(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{ASSUMED_BRANCH}"], target).returncode == 0
+        if has_commits and not has_main:
+            output.warn(
+                f"Could not read this repo's default branch, and it has no `{ASSUMED_BRANCH}` branch. The workflows "
+                f"run on pushes to `{ASSUMED_BRANCH}` and raise issues for it, so on another default branch they "
+                "never start. Run `git remote set-head origin --auto`, then re-run the installer."
+            )
+        return
+    if branch == ASSUMED_BRANCH:
+        return
+    if not _SAFE_BRANCH.match(branch):
+        output.warn(
+            f"The default branch `{branch}` has characters the installer will not write into a workflow, so the "
+            f"workflows still name `{ASSUMED_BRANCH}` and will not run on pushes to it."
+        )
+        return
+    changed = rewrite_default_branch(target, branch)
+    output.success(f"Default branch is `{branch}`: {changed} workflow(s) now run on it where they named `{ASSUMED_BRANCH}`")
+
+
 def installed_without_task(target: Path) -> bool:
     """Whether the workflows already here call the CLI directly, which is
     what an earlier `--no-task` install leaves."""
@@ -1123,6 +1204,7 @@ def _install_steps(root: Path, target: Path, opts: Options) -> None:
     if state.profile_skipped:
         output.info(f"profile '{state.profile_active}': {state.profile_skipped} workflow(s) not installed for this repo shape ({state.profile_removed} removed from a previous install)")
         output.info("  see 'slopstopper profile show'; list one under workflows.enabled in .slopstopper.yml to keep it")
+    apply_default_branch(target)
     if not opts.use_task:
         rewrite_without_task(target)
     elif without_task_before:

@@ -59,8 +59,9 @@ runs locally before commits, and the PNG outputs are checked in.
   root or one directory down, beside a site's `package.json`) or a
   `worker/` directory. The per-check issues it can open gate on
   `github.ref == 'refs/heads/main'`, so a provider whose
-  `deployment_status` carries a SHA rather than a branch ref, or a repo
-  whose default branch isn't `main`, gets the checks but not the issues.
+  `deployment_status` carries a SHA rather than a branch ref gets the
+  checks but not the issues. On a repo whose default branch is not `main`
+  the installer writes that branch's name in place of `main`.
 - **No second audit on the push.** This repo sets the repository variable
   `SLOPSTOPPER_CHECKS_ON_DEPLOY` to `true`, so a push to `main` does not
   also build and audit the site: the dispatch above audits the deploy
