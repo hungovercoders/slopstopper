@@ -115,12 +115,28 @@ def active_name() -> str:
     """The repo's profile from .slopstopper.yml, or the default if unset.
 
     An unrecognised name resolves to the default rather than raising,
-    because a typo should not quietly disable a different set of checks. The
-    caller-facing warning lives in `validate()`.
+    because a typo should not quietly disable a different set of checks. It
+    is warned about on stderr, with the message `validate()` builds.
     """
     raw = config.get("profile")
     name = str(raw).strip() if raw else ""
-    return name if describe(name) else default_name()
+    if describe(name):
+        return name
+    _warn_unknown_once()
+    return default_name()
+
+
+_WARNED_UNKNOWN: set[str] = set()
+
+
+def _warn_unknown_once() -> None:
+    """Say on stderr that `profile:` is not a profile, once per name, so
+    every command that resolves it (install, doctor, checks list) says so
+    and not only `profile show`."""
+    message = validate()
+    if message and message not in _WARNED_UNKNOWN:
+        _WARNED_UNKNOWN.add(message)
+        print(f"⚠  {message}", file=sys.stderr)
 
 
 def validate() -> str | None:
@@ -148,11 +164,8 @@ def _config_list(key: str) -> set[str]:
     as written, so `ss-hygiene-doc-updater.md` matches the shipped file
     and an adopter's `custom.yaml` is not turned into `custom.yaml.yml`.
     """
-    raw = config.get(key, [])
-    if not isinstance(raw, list):
-        return set()
     out = set()
-    for item in raw:
+    for item in config.get_list(key):
         name = str(item).strip()
         if not name:
             continue

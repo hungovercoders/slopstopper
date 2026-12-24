@@ -139,10 +139,16 @@ def test_inline_map_is_a_raw_string(write_config):
     assert config.get("m") == "{a: 1}"
 
 
-def test_folded_scalar_body_warns(write_config, capsys):
-    write_config("desc: >\n  folded line one\n  folded line two\n")
-    assert config.get("desc") == ">"
-    assert "outside the supported YAML subset" in capsys.readouterr().err
+def test_a_block_scalar_is_warned_about_once_and_reads_as_unset(write_config, capsys):
+    """The indicator is not the value, and the body's lines are not keys."""
+    write_config("desc: >\n  folded line one\n  folded line two\nnotes: |\n  foo: bar\nprofile: api\n")
+    assert config.get("desc", "fallback") == "fallback"
+    assert config.get("notes") is None
+    assert config.get("foo") is None
+    assert config.get("profile") == "api"
+    err = capsys.readouterr().err
+    assert err.count("block scalar is not supported") == 2
+    assert ":1 " in err and ":4 " in err and "folded line" not in err
 
 
 def test_supported_shapes_produce_no_warning(write_config, capsys):
@@ -252,3 +258,72 @@ def test_a_list_item_with_no_list_to_join_is_warned_about(write_config, capsys):
     assert config.get("profile") == "ui"
     err = capsys.readouterr().err
     assert ":2 " in err and "'- stray'" in err
+
+
+def test_an_inline_mapping_is_warned_about(write_config, capsys):
+    """`complexity: {max_ccn: 20}` used to leave max_ccn unset without a word."""
+    write_config("hygiene:\n  complexity: {max_ccn: 20}\n")
+    assert config.get("hygiene.complexity.max_ccn") is None
+    err = capsys.readouterr().err
+    assert ":2 " in err and "inline mapping is not supported" in err
+
+
+def test_anchors_and_aliases_are_warned_about(write_config, capsys):
+    write_config("a: &x 5\nb: *x\n")
+    config.get("a")
+    err = capsys.readouterr().err
+    assert err.count("anchors and aliases are not supported") == 2
+
+
+def test_a_glob_that_starts_with_a_star_is_not_an_alias(write_config, capsys):
+    write_config("pattern: *.md\nother: **/*.js\n")
+    assert config.get("pattern") == "*.md"
+    assert config.get("other") == "**/*.js"
+    assert capsys.readouterr().err == ""
+
+
+def test_a_comma_inside_quotes_or_braces_does_not_split_an_inline_list(write_config):
+    write_config('exclude: ["**/*.{js,ts}", "b"]\nplain: [src/*.{a,b}, \'x, y\', z]\n')
+    assert config.get("exclude") == ["**/*.{js,ts}", "b"]
+    assert config.get("plain") == ["src/*.{a,b}", "x, y", "z"]
+
+
+def test_a_list_of_mappings_is_warned_about_once(write_config, capsys):
+    write_config("items:\n  - name: a\n    path: /x\n  - name: b\n    path: /y\nprofile: ui\n")
+    assert config.get("profile") == "ui"
+    err = capsys.readouterr().err
+    assert err.count("list of mappings is not supported") == 2
+    assert "path:" not in err
+
+
+def test_a_url_in_a_list_is_not_a_mapping(write_config, capsys):
+    write_config("urls:\n  - https://example.com/a\n  - http://localhost:8080\n")
+    assert config.get("urls") == ["https://example.com/a", "http://localhost:8080"]
+    assert capsys.readouterr().err == ""
+
+
+def test_get_list_takes_a_single_value_as_a_list_of_one(write_config):
+    write_config("workflows:\n  disabled: ss-security-dast-check.yml\n  enabled: [a, b]\n")
+    assert config.get_list("workflows.disabled") == ["ss-security-dast-check.yml"]
+    assert config.get_list("workflows.enabled") == ["a", "b"]
+    assert config.get_list("workflows.missing") == []
+    assert config.get_list("workflows.missing", ["x"]) == ["x"]
+
+
+def test_get_list_warns_when_the_key_holds_a_mapping(write_config, capsys):
+    write_config("workflows:\n  disabled:\n    a: 1\n")
+    assert config.get_list("workflows.disabled") == []
+    assert "workflows.disabled should be a list" in capsys.readouterr().err
+
+
+def test_a_file_that_is_not_utf8_is_read_not_raised(isolated_cwd):
+    """A Latin-1 byte in a comment used to be a UnicodeDecodeError traceback."""
+    (isolated_cwd / ".slopstopper.yml").write_bytes(b"# caf\xe9\nprofile: api\n")
+    config.reload()
+    assert config.get("profile") == "api"
+
+
+def test_a_byte_order_mark_does_not_hide_the_first_key(isolated_cwd):
+    (isolated_cwd / ".slopstopper.yml").write_bytes(b"\xef\xbb\xbfprofile: api\n")
+    config.reload()
+    assert config.get("profile") == "api"

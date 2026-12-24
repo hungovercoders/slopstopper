@@ -433,3 +433,19 @@ def test_profile_disabled_json(write_config, capsys):
     assert cli.main(["profile", "disabled", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["disabled"] == sorted(profiles.effective_disabled())
+
+
+def test_a_single_disabled_workflow_written_as_a_scalar_is_honoured(write_config):
+    write_config("workflows:\n  disabled: ss-security-dast-check.yml\n")
+    assert "ss-security-dast-check.yml" in profiles.effective_disabled()
+
+
+def test_an_unknown_profile_is_warned_about_wherever_it_is_resolved(write_config, capsys):
+    """Only `profile show` used to say so; install, doctor and checks list
+    fell back to the default in silence."""
+    write_config("profile: libary\n")
+    profiles._WARNED_UNKNOWN.clear()
+    assert profiles.active_name() == profiles.default_name()
+    assert profiles.active_name() == profiles.default_name()
+    err = capsys.readouterr().err
+    assert err.count("unknown profile 'libary'") == 1
