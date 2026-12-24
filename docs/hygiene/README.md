@@ -162,10 +162,12 @@ with no evidence it skips. **Fails unless:**
   and every name in `privacy.hosts`
 - when wrangler turns Workers Logs on, it mentions logs
 - every third-party origin a fetch directive in `headers.source` allows
-  (the same parse as the CSP exceptions check) is named: its hostname, or
-  any label of it that identifies a service (`cdnjs` or `Cloudflare` for
-  `cdnjs.cloudflare.com`, `GitHub` for `api.github.com`, `Google` for
-  `fonts.gstatic.com`). This is what turns boilerplate into a true
+  (the same parse as the CSP exceptions check) is named: its hostname,
+  the name its domain is registered under (`GitHub` for `api.github.com`,
+  `Sentry` for `browser.sentry-cdn.com`) or the operator a built-in alias
+  names (`Google` for `fonts.gstatic.com`, `cdnjs` for
+  `cdnjs.cloudflare.com`). A subdomain is never enough: "your browser"
+  does not name `browser.sentry-cdn.com`. This is what turns boilerplate into a true
   statement, and why a new embed is a change to the page in the same PR
 - it carries a real date, ISO or long form, so a stale statement shows its
   age
