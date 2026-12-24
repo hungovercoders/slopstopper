@@ -6,6 +6,8 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import pytest
+
 from slopstopper import discovery
 
 
@@ -222,3 +224,71 @@ def test_pages_csv_is_none_when_nothing_is_found_or_discovery_raises(monkeypatch
 def test_pages_csv_defaults_to_root_when_unconfigured(isolated_cwd):
     assert discovery.pages_csv("smoke") == "/"
 
+
+
+# ── sitemap mode under a base path ───────────────────────────────
+
+
+def test_sitemap_paths_are_relative_to_the_sites_base_path(isolated_cwd, write_config):
+    """The checks join each page under the URL they audit, so a path that
+    kept `/project/` was fetched at `/project/project/about/`."""
+    write_config("urls:\n  production: https://org.github.io/project/\n")
+    Path("dist").mkdir()
+    Path("dist/sitemap.xml").write_text(
+        '<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        "<url><loc>https://org.github.io/project/</loc></url>"
+        "<url><loc>https://org.github.io/project/about/</loc></url>"
+        "<url><loc>https://org.github.io/project</loc></url>"
+        "</urlset>"
+    )
+    assert discovery._from_sitemap() == ["/", "/about/"]
+
+
+def test_sitemap_paths_of_a_site_at_the_host_root_are_unchanged(isolated_cwd, write_config):
+    write_config("urls:\n  production: https://example.com\n")
+    Path("dist").mkdir()
+    Path("dist/sitemap.xml").write_text(
+        '<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        "<url><loc>https://example.com/</loc></url><url><loc>https://example.com/projects/a/</loc></url></urlset>"
+    )
+    assert discovery._from_sitemap() == ["/", "/projects/a/"]
+
+
+# ── route files with no single URL, and nested routes ────────────
+
+
+@pytest.mark.parametrize("path,rules,expected", [
+    ("src/pages/index.astro", "ASTRO_RULES", ["/"]),
+    ("src/pages/about.astro", "ASTRO_RULES", ["/about/"]),
+    ("src/pages/blog/first.astro", "ASTRO_RULES", ["/blog/first/"]),
+    ("src/pages/blog/index.astro", "ASTRO_RULES", ["/blog/"]),
+    ("src/pages/[slug].astro", "ASTRO_RULES", []),
+    ("src/pages/blog/[...slug].astro", "ASTRO_RULES", []),
+    ("src/pages/404.astro", "ASTRO_RULES", []),
+    ("src/pages/_draft.astro", "ASTRO_RULES", []),
+    ("pages/_app.tsx", "NEXT_PAGES_RULES", []),
+    ("pages/_document.js", "NEXT_PAGES_RULES", []),
+    ("pages/api/hello.ts", "NEXT_PAGES_RULES", []),
+    ("pages/docs/intro.tsx", "NEXT_PAGES_RULES", ["/docs/intro/"]),
+    ("app/(marketing)/pricing/page.tsx", "NEXT_APP_RULES", ["/pricing/"]),
+    ("app/blog/[id]/page.tsx", "NEXT_APP_RULES", []),
+    ("app/@modal/login/page.tsx", "NEXT_APP_RULES", []),
+    ("src/routes/docs/setup/+page.svelte", "SVELTEKIT_RULES", ["/docs/setup/"]),
+    ("src/routes/blog/[slug]/+page.svelte", "SVELTEKIT_RULES", []),
+])
+def test_a_route_file_maps_to_the_one_url_it_is_served_at(path, rules, expected):
+    """`/[slug]/` and `/404/` fail a check on a URL that cannot exist, and
+    `/index/` was offered beside `/` for the home page."""
+    assert discovery._map_file_to_urls(path, getattr(discovery, rules)) == expected
+
+
+# ── pages.<check> for the checks that read only that key ─────────
+
+
+def test_configured_pages_csv_takes_a_yaml_list_or_a_string(write_config):
+    """`pages.smoke: [/, /about]` used to reach the spec as the Python repr
+    "['/', '/about']", and both of its tests failed."""
+    write_config("pages:\n  smoke: [/, /about]\n  e2e: /, /docs\n")
+    assert discovery.configured_pages_csv("smoke") == "/,/about"
+    assert discovery.configured_pages_csv("e2e") == "/,/docs"
+    assert discovery.configured_pages_csv("missing") == "/"

@@ -51,7 +51,7 @@ Exit codes:
 
 from __future__ import annotations
 
-from slopstopper import config, output
+from slopstopper import config, discovery, output
 from slopstopper.checks import _playwright
 
 CHECK = _playwright.Check(
@@ -97,7 +97,7 @@ def _max_links() -> int:
 
 def _build_env(url: str, ci_mode: bool) -> dict[str, str]:
     env = _playwright.base_env(CHECK, url, ci_mode)
-    env.setdefault("E2E_PAGES", str(config.get("pages.e2e", "/")))
+    env.setdefault("E2E_PAGES", discovery.configured_pages_csv("e2e"))
     env.setdefault("E2E_MAX_LINKS", str(_max_links()))
     return env
 

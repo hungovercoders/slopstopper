@@ -64,36 +64,57 @@ SITEMAP_NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 
 # ── Per-framework source-to-URL rules ─────────────────────────────────
 
+# The first rule that matches a file wins, so the specific rules come first.
+# `.+` lets a route nest (`src/pages/blog/first.astro` is `/blog/first/`).
 ASTRO_RULES: tuple[tuple[str, str], ...] = (
-    (r"^src/content/blog/(?P<slug>[^/]+)\.md$", "/blog/$slug/"),
-    (r"^src/content/blog/(?P<slug>[^/]+)\.mdx$", "/blog/$slug/"),
-    (r"^src/content/(?P<col>[^/]+)/(?P<slug>[^/]+)\.md$", "/$col/$slug/"),
-    (r"^src/content/(?P<col>[^/]+)/(?P<slug>[^/]+)\.mdx$", "/$col/$slug/"),
+    (r"^src/content/blog/(?P<slug>[^/]+)\.mdx?$", "/blog/$slug/"),
+    (r"^src/content/(?P<col>[^/]+)/(?P<slug>[^/]+)\.mdx?$", "/$col/$slug/"),
     (r"^src/pages/index\.astro$", "/"),
-    (r"^src/pages/(?P<page>[^/]+)/index\.astro$", "/$page/"),
-    (r"^src/pages/(?P<page>[^/]+)\.astro$", "/$page/"),
+    (r"^src/pages/(?P<page>.+)/index\.astro$", "/$page/"),
+    (r"^src/pages/(?P<page>.+)\.astro$", "/$page/"),
 )
 
 NEXT_PAGES_RULES: tuple[tuple[str, str], ...] = (
-    (r"^pages/index\.tsx?$", "/"),
-    (r"^pages/index\.jsx?$", "/"),
-    (r"^pages/(?P<page>[^/]+)/index\.tsx?$", "/$page/"),
-    (r"^pages/(?P<page>[^/]+)/index\.jsx?$", "/$page/"),
-    (r"^pages/(?P<page>[^/]+)\.tsx?$", "/$page/"),
-    (r"^pages/(?P<page>[^/]+)\.jsx?$", "/$page/"),
+    (r"^pages/api/", ""),  # API routes are endpoints, not pages
+    (r"^pages/index\.[jt]sx?$", "/"),
+    (r"^pages/(?P<page>.+)/index\.[jt]sx?$", "/$page/"),
+    (r"^pages/(?P<page>.+)\.[jt]sx?$", "/$page/"),
 )
 
 NEXT_APP_RULES: tuple[tuple[str, str], ...] = (
-    (r"^app/page\.tsx?$", "/"),
-    (r"^app/page\.jsx?$", "/"),
-    (r"^app/(?P<route>[^/]+)/page\.tsx?$", "/$route/"),
-    (r"^app/(?P<route>[^/]+)/page\.jsx?$", "/$route/"),
+    (r"^app/page\.[jt]sx?$", "/"),
+    (r"^app/(?P<route>.+)/page\.[jt]sx?$", "/$route/"),
 )
 
 SVELTEKIT_RULES: tuple[tuple[str, str], ...] = (
     (r"^src/routes/\+page\.svelte$", "/"),
-    (r"^src/routes/(?P<route>[^/]+)/\+page\.svelte$", "/$route/"),
+    (r"^src/routes/(?P<route>.+)/\+page\.svelte$", "/$route/"),
 )
+
+# Pages a framework serves only as an error response.
+_ERROR_PAGES = frozenset({"404", "500"})
+
+
+def _routable(url: str) -> Optional[str]:
+    """The URL a route file is served at, or None when no single URL exists.
+
+    A dynamic segment (`[slug]`) stands for many pages and a `_` or `@`
+    file (`_app`, `_layout`, a parallel-route slot) for none, and the
+    error pages answer with an error status; fetching `/[slug]/` or
+    `/404/` would fail a check on a URL that cannot exist. A route group
+    in parentheses is a folder, not part of the URL.
+    """
+    segments = [seg for seg in url.strip("/").split("/") if seg]
+    kept: list[str] = []
+    for seg in segments:
+        if seg.startswith("(") and seg.endswith(")"):
+            continue
+        if "[" in seg or seg.startswith(("_", "@")):
+            return None
+        kept.append(seg)
+    if kept and kept[-1] in _ERROR_PAGES:
+        return None
+    return "/" + "/".join(kept) + "/" if kept else "/"
 
 
 def _detect_framework_rules() -> tuple[tuple[str, str], ...]:
@@ -166,14 +187,33 @@ def _collect_from_index(root: ET.Element, path: Path, seen: set[Path]) -> list[s
     return paths
 
 
+def _site_base_path() -> str:
+    """The path the site is served under, from `urls.production`: `/project/`
+    for a GitHub Pages project site, `` for a site at the host root."""
+    path = urlparse(config.get_str("urls.production")).path
+    if not path.strip("/"):
+        return ""
+    return "/" + path.strip("/") + "/"
+
+
+def _under_base(path: str, base: str) -> str:
+    """A sitemap path, relative to the site's base. The checks join every
+    page path under the URL they audit, so one that still carried the base
+    would be fetched at `/project/project/about/`."""
+    if base and (path + "/").startswith(base):
+        return "/" + path[len(base):]
+    return path
+
+
 def _collect_from_urlset(root: ET.Element) -> list[str]:
+    base = _site_base_path()
     paths: list[str] = []
     for url_el in root.findall(f"{SITEMAP_NS}url"):
         loc = url_el.find(f"{SITEMAP_NS}loc")
         if loc is None or not loc.text:
             continue
         parsed = urlparse(loc.text.strip())
-        paths.append(parsed.path or "/")
+        paths.append(_under_base(parsed.path or "/", base))
     return paths
 
 
@@ -230,7 +270,8 @@ def _expand_url_template(template: str, match: re.Match) -> str:
 
 
 def _map_file_to_urls(file_path: str, rules: Sequence[tuple[str, str]]) -> list[str]:
-    urls: list[str] = []
+    """The page a source file is served at: the first rule that matches
+    decides, and a file with no single URL (see `_routable`) maps to none."""
     for pattern, template in rules:
         try:
             match = re.match(pattern, file_path)
@@ -238,8 +279,9 @@ def _map_file_to_urls(file_path: str, rules: Sequence[tuple[str, str]]) -> list[
             log(f"⚠️  bad framework regex {pattern!r}: {e}")
             continue
         if match:
-            urls.append(_expand_url_template(template, match))
-    return urls
+            url = _routable(_expand_url_template(template, match)) if template else None
+            return [url] if url else []
+    return []
 
 
 def _resolve_base_ref() -> str:
@@ -350,6 +392,14 @@ def _from_pages_list(check: str) -> Optional[list[str]]:
         log(f"📜 pages.{check} ({len(paths)} path(s))")
         return paths
     return None
+
+
+def configured_pages_csv(check: str, default: str = "/") -> str:
+    """`pages.<check>` as the comma-joined list a spec's `<CHECK>_PAGES`
+    reads, whether the config wrote it as a YAML list or as one string.
+    For the checks that take their pages from that key alone."""
+    paths = _from_pages_list(check)
+    return ",".join(paths) if paths else default
 
 
 def pages_csv(check: str, event: str = "local") -> Optional[str]:
