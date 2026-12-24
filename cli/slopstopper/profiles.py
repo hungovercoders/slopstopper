@@ -42,6 +42,7 @@ Configuration (.slopstopper.yml):
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path, PurePosixPath
 
 from slopstopper import config
@@ -155,8 +156,23 @@ def _config_list(key: str) -> set[str]:
         name = str(item).strip()
         if not name:
             continue
+        if not _is_workflow_filename(name):
+            # The installer deletes what `workflows.disabled` names, so an
+            # entry with a path in it would reach outside the workflows
+            # directory.
+            print(
+                f"⚠  slopstopper.config: {key} entry {name!r} is not a workflow file name"
+                " (a name such as ss-security-dast-check.yml, with no path) and was ignored",
+                file=sys.stderr,
+            )
+            continue
         out.add(name if PurePosixPath(name).suffix else f"{name}.yml")
     return out
+
+
+def _is_workflow_filename(name: str) -> bool:
+    """One file name, with no directory part and nothing that climbs out."""
+    return "/" not in name and "\\" not in name and name not in (".", "..") and not name.startswith(".")
 
 
 def effective_disabled() -> set[str]:

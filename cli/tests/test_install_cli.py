@@ -343,6 +343,23 @@ def test_a_disabled_workflow_outside_the_shipped_set_is_swept(tmp_path):
     assert "Removed 1 further workflow(s)" in result.stdout
 
 
+def test_a_disabled_entry_with_a_path_deletes_nothing_outside_the_workflows(tmp_path):
+    """`workflows.disabled` names workflow files. An entry that climbs out of
+    .github/workflows/ is ignored and said so, not followed."""
+    target = _make_minimal_target(tmp_path)
+    assert _run_install(target).returncode == 0
+    notes = target / "NOTES.md"
+    notes.write_text("keep me\n")
+    readme = target / ".github/README.md"
+    readme.write_text("keep me too\n")
+    cfg = target / ".slopstopper.yml"
+    cfg.write_text(cfg.read_text().replace("  disabled: []", "  disabled: [../../NOTES.md, ../README.md]"))
+    result = _run_install(target)
+    assert result.returncode == 0, result.stderr
+    assert notes.exists() and readme.exists()
+    assert "'../../NOTES.md' is not a workflow file name" in result.stderr
+
+
 def test_profile_key_is_appended_to_a_config_that_predates_it(tmp_path):
     target = _make_minimal_target(tmp_path)
     (target / ".slopstopper.yml").write_text("urls:\n  production: https://example.com\n")

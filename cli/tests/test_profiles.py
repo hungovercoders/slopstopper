@@ -138,6 +138,15 @@ def test_disabled_keeps_any_name_that_already_has_an_extension(write_config):
     assert not any(name.endswith(".yaml.yml") for name in profiles.effective_disabled())
 
 
+def test_a_disabled_entry_that_is_a_path_is_ignored_with_a_warning(write_config, capsys):
+    write_config("workflows:\n  disabled: [../../NOTES.md, sub/ss-x.yml, ss-y]\n")
+    disabled = profiles.effective_disabled()
+    assert "ss-y.yml" in disabled
+    assert not any("NOTES" in name or "/" in name for name in disabled)
+    err = capsys.readouterr().err
+    assert "'../../NOTES.md'" in err and "'sub/ss-x.yml'" in err
+
+
 def test_explicit_disable_wins_over_explicit_enable(write_config):
     write_config(
         "workflows:\n"
