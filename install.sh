@@ -180,9 +180,16 @@ mise_config_path() {
 # `pipx:slopstopper-cli = "X.Y.Z"` entry under [tools]). Empty if absent. The
 # ss-*.yml workflows resolve the same pin via `jdx/mise-action` reading this
 # file, so install and CI agree without a TOML library.
+# The body of a mise config's [tools] table: the lines after its header up
+# to the next table, so a key of the same name elsewhere is not a tool.
+mise_tools_section() {
+  awk '/^[[:space:]]*\[tools\]/ {t=1; next} /^[[:space:]]*\[/ {t=0} t' "$1"
+}
+
 read_mise_cli_version() {
   [ -f "$1" ] || return 0
-  sed -n 's/.*pipx:slopstopper-cli"\{0,1\}[[:space:]]*=[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$1" | head -1
+  # Anchored at the start of the line, so a commented-out entry is not a pin.
+  mise_tools_section "$1" | sed -n 's/^[[:space:]]*"\{0,1\}pipx:slopstopper-cli"\{0,1\}[[:space:]]*=[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' | head -1
 }
 
 # Legacy parse: the pre-mise pin lived in .slopstopper.yml (cli_version:).
@@ -221,13 +228,14 @@ DEFAULT_NODE_VERSION="20"
 
 # True if the target already declares a Node version in a place mise (and the
 # workflows) honour: a `node` [tools] entry in the mise config or a
-# .node-version / .nvmrc file. The node pin is seeded only when none of these
+# .node-version / .nvmrc file, or a node line in .tool-versions. The node pin is seeded only when none of these
 # exist, so a re-run never clobbers an adopter's existing Node setup.
 target_has_node_pin() {
   local mcfg="$1"
   [ -f "$TARGET_DIR/.node-version" ] && return 0
   [ -f "$TARGET_DIR/.nvmrc" ] && return 0
-  [ -f "$mcfg" ] && grep -qE '^[[:space:]]*"?node"?[[:space:]]*=' "$mcfg" 2>/dev/null && return 0
+  [ -f "$mcfg" ] && mise_tools_section "$mcfg" | grep -qE '^[[:space:]]*"?node"?[[:space:]]*=' && return 0
+  [ -f "$TARGET_DIR/.tool-versions" ] && grep -qE '^(nodejs|node)[[:space:]]' "$TARGET_DIR/.tool-versions" && return 0
   return 1
 }
 

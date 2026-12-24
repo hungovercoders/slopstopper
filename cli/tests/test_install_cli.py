@@ -163,6 +163,48 @@ def test_a_tools_header_without_a_trailing_newline_still_takes_the_pin(tmp_path)
     assert _read_pin(target) == __version__
 
 
+def test_a_tools_header_with_a_trailing_comment_still_takes_the_pin(tmp_path):
+    """The pin used to be reported as written while the file was unchanged,
+    leaving CI with no slopstopper binary."""
+    target = _make_minimal_target(tmp_path)
+    (target / "mise.toml").write_text('[tools] # my tools\npython = "3.12"\n')
+    result = _run_install(target, args=["--no-hooks", "--no-skills"])
+    assert result.returncode == 0, result.stderr
+    text = (target / "mise.toml").read_text()
+    assert text.startswith("[tools] # my tools\n")
+    assert f'"pipx:slopstopper-cli" = "{__version__}"' in text
+    assert 'python = "3.12"' in text
+    assert "pinned in mise.toml" in result.stdout
+
+
+def test_an_inline_tools_table_is_left_alone_and_said_so(tmp_path):
+    """Appending a `[tools]` table beside `tools = { … }` is invalid TOML."""
+    target = _make_minimal_target(tmp_path)
+    original = 'tools = { python = "3.12" }\n'
+    (target / "mise.toml").write_text(original)
+    result = _run_install(target, args=["--no-hooks", "--no-skills"])
+    assert result.returncode == 0, result.stderr
+    assert (target / "mise.toml").read_text() == original
+    out = result.stdout + result.stderr
+    assert "inline table" in out and "is not pinned in mise.toml" in out
+    assert "pinned in mise.toml\n" not in result.stdout.replace("is not pinned in mise.toml", "")
+
+
+def test_a_node_key_under_another_table_is_not_a_node_pin(tmp_path):
+    target = _make_minimal_target(tmp_path)
+    (target / "mise.toml").write_text('[env]\nnode = "production"\n')
+    assert _run_install(target, args=["--no-hooks", "--no-skills"]).returncode == 0
+    text = (target / "mise.toml").read_text()
+    assert '"node" = "20"' in text and 'node = "production"' in text
+
+
+def test_a_node_line_in_tool_versions_suppresses_the_node_seed(tmp_path):
+    target = _make_minimal_target(tmp_path)
+    (target / ".tool-versions").write_text("nodejs 22.11.0\n")
+    assert _run_install(target, args=["--no-hooks", "--no-skills"]).returncode == 0
+    assert '"node"' not in (target / "mise.toml").read_text()
+
+
 def test_a_node_version_file_suppresses_the_node_seed(tmp_path):
     target = _make_minimal_target(tmp_path)
     (target / ".node-version").write_text("18\n")

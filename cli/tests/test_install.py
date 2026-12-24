@@ -239,6 +239,18 @@ def test_plain_refresh_leaves_pin_untouched(tmp_path):
     assert "PyPI latest is 2.0.0" in second.stdout
 
 
+def test_a_commented_out_pin_does_not_move_the_real_one(tmp_path):
+    """A plain run never moves the pin. The reader used to take the first
+    line that mentioned the tool, comment or not, and write that back."""
+    target = _make_minimal_target(tmp_path)
+    (target / "mise.toml").write_text(
+        '[tools]\n# "pipx:slopstopper-cli" = "0.20.0"  # old\n"pipx:slopstopper-cli" = "0.25.0"\n'
+    )
+    result = _run_install(target)
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+    assert '\n"pipx:slopstopper-cli" = "0.25.0"\n' in (target / "mise.toml").read_text()
+
+
 def test_upgrade_cli_flag_bumps_pin_to_latest(tmp_path):
     target = _make_minimal_target(tmp_path)
     assert _run_install(target, args=["--cli-version", "0.5.0"]).returncode == 0
