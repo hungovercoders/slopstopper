@@ -116,12 +116,17 @@ def open_url(
 def fetch_text(
     url: str, user_agent: str, *, timeout: int = DEFAULT_TIMEOUT, label: str = "slopstopper"
 ) -> tuple[int, str, str]:
-    """GET the URL. Returns (status, content_type, body). 4xx/5xx raise HTTPError."""
+    """GET the URL. Returns (status, content_type, body). 4xx/5xx raise HTTPError.
+
+    A leading UTF-8 byte-order mark is dropped, as crawlers and browsers
+    drop it. Left in, it sits on the first line and hides it: a robots.txt
+    `User-agent` or an llms.txt title would not be recognised.
+    """
     with open_url(url, user_agent, timeout=timeout, label=label) as resp:
         return (
             resp.status,
             resp.headers.get("Content-Type", ""),
-            resp.read().decode("utf-8", errors="replace"),
+            resp.read().decode("utf-8-sig", errors="replace"),
         )
 
 

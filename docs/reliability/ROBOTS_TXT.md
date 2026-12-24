@@ -10,7 +10,7 @@ The check fetches `/robots.txt` and asserts it is present and does not sabotage 
 
 - The file is reachable (HTTP 200)
 - The body is non-empty
-- The `User-agent: *` group has no blanket `Disallow: /`, unless `allow_disallow_all` says otherwise
+- The `User-agent: *` group has no blanket `Disallow: /` (or `/*` or `*`, which crawlers read the same way), unless `allow_disallow_all` says otherwise
 - At least one `Sitemap:` directive is present
 
 **Advisory (notes only):**

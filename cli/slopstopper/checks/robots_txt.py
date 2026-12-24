@@ -106,12 +106,19 @@ def _global_directive(body: str, name: str) -> list[str]:
     return [v for d in map(_directive, body.splitlines()) if d and d[0] == name and (v := d[1])]
 
 
+def _matches_every_path(pattern: str) -> bool:
+    """`/`, or `/` (or nothing) followed only by `*` wildcards. An empty
+    `Disallow:` allows everything, so it is not one of them."""
+    return bool(pattern) and pattern.rstrip("*") in ("/", "")
+
+
 def _blocks_all_crawlers(body: str) -> bool:
-    """True if the `User-agent: *` group carries a bare `Disallow: /`.
+    """True if the `User-agent: *` group disallows every path.
 
     Groups start with one or more `User-agent` lines and run until the next
-    group. A `Disallow: /` (path exactly `/`) in the wildcard group removes
-    the whole site from compliant crawlers, which is the de-index footgun.
+    group. A `Disallow: /` in the wildcard group removes the whole site
+    from compliant crawlers, which is the de-index footgun; `/*` and a bare
+    `*` match every path too, and crawlers treat them the same.
     """
     agents: list[str] = []
     star_group = False
@@ -130,7 +137,7 @@ def _blocks_all_crawlers(body: str) -> bool:
             star_group = "*" in agents
         elif field in ("disallow", "allow"):
             started_rules = True
-            if field == "disallow" and star_group and value == "/":
+            if field == "disallow" and star_group and _matches_every_path(value):
                 return True
     return False
 

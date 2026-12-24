@@ -111,6 +111,46 @@ def test_blocks_all_true_when_star_shares_group_with_other_agent():
     assert robots_txt._blocks_all_crawlers(body) is True
 
 
+@pytest.mark.parametrize("pattern", ["/", "/*", "/**", "*"])
+def test_blocks_all_true_for_every_spelling_of_everything(pattern):
+    """Crawlers read `/*` and `*` as every path, the same as `/`."""
+    assert robots_txt._blocks_all_crawlers(f"User-agent: *\nDisallow: {pattern}\n") is True
+
+
+@pytest.mark.parametrize("pattern", ["", "/admin", "/*.pdf", "/*?", "/$"])
+def test_blocks_all_false_for_a_pattern_that_is_not_everything(pattern):
+    """An empty Disallow allows everything; the rest match only some paths."""
+    assert robots_txt._blocks_all_crawlers(f"User-agent: *\nDisallow: {pattern}\n") is False
+
+
+def test_a_byte_order_mark_does_not_hide_the_first_line(isolated_cwd, monkeypatch):
+    """A file saved with a UTF-8 BOM is read by crawlers as if it had none.
+    Left in, it hid the first `User-agent`, and the blanket Disallow under it."""
+    import http.server
+    import threading
+
+    body = b"\xef\xbb\xbfUser-agent: *\nDisallow: /\nSitemap: https://example.com/sitemap.xml\n"
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+        assert robots_txt.run(["--url", f"http://127.0.0.1:{server.server_port}"]) == 1
+    finally:
+        server.shutdown()
+
+
 # ── audit integration (mocked HTTP) ──────────────────────────────
 
 

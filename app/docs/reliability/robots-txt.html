@@ -76,7 +76,7 @@
 <ul>
   <li>The file is reachable (HTTP 200)</li>
   <li>The body is non-empty</li>
-  <li>The <code>User-agent: *</code> group has no blanket <code>Disallow: /</code>, unless <code>allow_disallow_all</code> says otherwise</li>
+  <li>The <code>User-agent: *</code> group has no blanket <code>Disallow: /</code> (or <code>/*</code> or <code>*</code>, which crawlers read the same way), unless <code>allow_disallow_all</code> says otherwise</li>
   <li>At least one <code>Sitemap:</code> directive is present</li>
 </ul>
 <p><strong>Advisory (notes only):</strong></p>
