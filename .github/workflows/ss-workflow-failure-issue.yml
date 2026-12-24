@@ -3,8 +3,9 @@ name: SlopStopper · Raise Issue on Workflow Failure
 on:
   workflow_run:
     workflows:
-      # This lists every check workflow plus the doc updater and the
-      # Cloudflare deploy trigger. workflow_run
+      # This lists every check workflow plus the doc updater, the
+      # Cloudflare deploy trigger and, last, this suite's own repo's
+      # release and CLI tests. workflow_run
       # can't glob, so a name left out here fails on main with no issue
       # raised. cli/tests/test_workflow_triggers.py keeps this list in step
       # with ss-pr-summary.yml.
@@ -38,6 +39,12 @@ on:
       - "SlopStopper · Dependency review"
       - "SlopStopper · Hygiene - Documentation Updater"
       - "SlopStopper · Cloudflare Deployed Checks"
+      # hungovercoders/slopstopper's own: its release and its CLI tests,
+      # whose nightly run and PyPI publish have no other alarm. In an
+      # adopter's repo these three name no workflow and match nothing.
+      - "SlopStopper · Release"
+      - "SlopStopper · Release Please"
+      - "CI · slopstopper-cli"
     types:
       - completed
   # The recovery sweep (the `close-recovered` job). Once a day, not after

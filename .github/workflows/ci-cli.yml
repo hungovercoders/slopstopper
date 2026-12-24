@@ -19,64 +19,15 @@ name: CI · slopstopper-cli
 # worse than absent, so it's gone.
 
 on:
+  # No `paths:` filter. The tests read files all over the repo (the
+  # installer, the skills, the labeler, the site's pages, package.json),
+  # and a list of them here went stale: a PR touching only those ran no
+  # tests, on the PR or on the merge. The suite takes a few minutes; the
+  # course, which takes far longer, is gated by `learn-gate` below.
   pull_request:
     branches: [ main ]
-    paths:
-      - 'cli/**'
-      - 'scripts/shot.py'
-      - 'scripts/learncheck.py'
-      - 'scripts/learntapes.py'
-      - 'scripts/learnsite.py'
-      - 'scripts/docsite.py'
-      - 'scripts/sitemd.py'
-      - 'scripts/diagrams.js'
-      # test_learn_site.py and test_docs_site.py fail while a page the
-      # generators write from docs/ is stale.
-      - 'docs/**'
-      - 'app/learn.html'
-      - 'app/learn/**'
-      - 'app/docs.html'
-      - 'app/docs/**'
-      - 'app/assets/docs/**'
-      # test_docs_site.py and test_learn_site.py read its pages.* lists.
-      - '.slopstopper.yml'
-      - 'Taskfile.yml'
-      - 'Taskfile.ss.yml'
-      - '.github/workflows/ci-cli.yml'
-      # Every ss-* workflow calls `slopstopper run` / `slopstopper emit`,
-      # so a change to any of them needs the CLI tests too.
-      - '.github/workflows/ss-*.yml'
-      # The shape tests read the composite actions the workflows call.
-      - '.github/actions/**'
   push:
     branches: [ main ]
-    paths:
-      - 'cli/**'
-      - 'scripts/shot.py'
-      - 'scripts/learncheck.py'
-      - 'scripts/learntapes.py'
-      - 'scripts/learnsite.py'
-      - 'scripts/docsite.py'
-      - 'scripts/sitemd.py'
-      - 'scripts/diagrams.js'
-      # test_learn_site.py and test_docs_site.py fail while a page the
-      # generators write from docs/ is stale.
-      - 'docs/**'
-      - 'app/learn.html'
-      - 'app/learn/**'
-      - 'app/docs.html'
-      - 'app/docs/**'
-      - 'app/assets/docs/**'
-      # test_docs_site.py and test_learn_site.py read its pages.* lists.
-      - '.slopstopper.yml'
-      - 'Taskfile.yml'
-      - 'Taskfile.ss.yml'
-      - '.github/workflows/ci-cli.yml'
-      # Every ss-* workflow calls `slopstopper run` / `slopstopper emit`,
-      # so a change to any of them needs the CLI tests too.
-      - '.github/workflows/ss-*.yml'
-      # The shape tests read the composite actions the workflows call.
-      - '.github/actions/**'
   workflow_dispatch:
   # The course runs nightly as well as on every push to main, so a CLI
   # change that breaks a lesson is caught within a day even when the PR
@@ -156,10 +107,13 @@ jobs:
   # from this checkout, so a lesson cannot quietly stop working when a
   # command's output or a task's name changes. The full course takes a
   # quarter of an hour (four ZAP scans, a browser, three scanners), so it
-  # runs on a pull request only when the course or its harness changed;
-  # every push to main and the nightly schedule run it regardless, and a
-  # red there raises the workflow-failure issue. The lessons are split
-  # across shards, each installing only the tools its lessons need.
+  # runs on a pull request only when the course or its harness changed,
+  # and on a push to main only when the push changed something a lesson
+  # runs (the CLI, the docs, the Taskfiles, the workflows). The nightly
+  # schedule runs it regardless. A red on main or nightly raises the
+  # workflow-failure issue: this workflow is in the tracker's list. The
+  # lessons are split across shards, each installing only the tools its
+  # lessons need.
   learn-gate:
     name: learn gate
     runs-on: ubuntu-latest
@@ -170,23 +124,41 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - id: gate
+      - name: Decide whether the course runs
+        id: gate
         shell: bash
         # Context values reach the script through env, never interpolated
         # into it (Semgrep's run-shell-injection rule, and the right habit).
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
         run: |
-          if [ "$EVENT_NAME" != "pull_request" ]; then
+          case "$EVENT_NAME" in
+            pull_request)
+              range="origin/${BASE_REF}...HEAD"
+              pattern='^(docs/learn/|scripts/learncheck\.py|scripts/learntapes\.py|scripts/learnsite\.py|scripts/sitemd\.py|scripts/docsite\.py|app/assets/docs/|app/learn\.html|app/learn/|\.github/workflows/ci-cli\.yml)'
+              skipped="The course did not change, so the learn shards are skipped on this pull request; they run on main and nightly."
+              ;;
+            push)
+              range="${BEFORE}..${SHA}"
+              pattern='^(cli/|scripts/|docs/|app/learn|app/docs|app/assets/docs/|\.slopstopper\.yml|Taskfile|install\.sh|templates/|package(-lock)?\.json|mise\.toml|\.github/workflows/(ci-cli|ss-)|\.github/actions/)'
+              skipped="This push changed nothing a lesson runs, so the learn shards are skipped; they run nightly."
+              ;;
+            *)
+              echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+              ;;
+          esac
+          # A range git cannot read (a first push, a force-push) runs the course.
+          if ! changed="$(git diff --name-only "$range")"; then
             echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          changed="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
-          if echo "$changed" | grep -qE '^(docs/learn/|scripts/learncheck\.py|scripts/learntapes\.py|scripts/learnsite\.py|scripts/sitemd\.py|scripts/docsite\.py|app/assets/docs/|app/learn\.html|app/learn/|\.github/workflows/ci-cli\.yml)'; then
+          if echo "$changed" | grep -qE "$pattern"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::The course did not change, so the learn shards are skipped on this pull request; they run on main and nightly."
+            echo "::notice::$skipped"
           fi
 
   learn:

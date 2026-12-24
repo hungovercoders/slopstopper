@@ -126,7 +126,10 @@ task -t cli/Taskfile.yml test                # same thing, without the alias
 The target creates and reuses a project-local venv at `cli/.venv/`
 (gitignored) with the `test` extra installed, so it doesn't fight system
 Python under PEP 668. CI runs the identical target from
-[`ci-cli.yml`](../../.github/workflows/ci-cli.yml).
+[`ci-cli.yml`](../../.github/workflows/ci-cli.yml) on every pull request
+and every push to `main`, whatever the change touches: the tests read
+files all over the repo. A red run on `main` or the nightly schedule
+raises a `❌ Workflow Failure:` issue.
 
 ## Workflow
 
