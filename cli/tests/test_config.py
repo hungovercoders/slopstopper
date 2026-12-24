@@ -211,3 +211,44 @@ def test_typed_accessors_are_silent_when_the_key_is_simply_unset(write_config, c
     assert config.get_int("hygiene.complexity.max_ccn", 15) == 15
     assert config.get_bool("hygiene.entry_files.require_map_pointer", True) is True
     assert capsys.readouterr().err == ""
+
+
+def test_a_block_list_at_the_same_indent_as_its_key(write_config, capsys):
+    """`key:` then `- item` with no extra indent is valid YAML and what many
+    formatters write. It used to read as an empty list, silently."""
+    write_config(
+        "workflows:\n"
+        "  disabled:\n"
+        "  - ss-security-dast-check.yml\n"
+        "  - ss-reliability-seo-check.yml\n"
+        "  enabled:\n"
+        "  - ss-hygiene-openapi-check.yml\n"
+        "profile: api\n"
+    )
+    assert config.get("workflows.disabled") == [
+        "ss-security-dast-check.yml", "ss-reliability-seo-check.yml",
+    ]
+    assert config.get("workflows.enabled") == ["ss-hygiene-openapi-check.yml"]
+    assert config.get("profile") == "api"
+    assert capsys.readouterr().err == ""
+
+
+def test_a_top_level_block_list_at_the_same_indent_as_its_key(write_config, capsys):
+    write_config("exclude:\n- a\n- b\nprofile: ui\n")
+    assert config.get("exclude") == ["a", "b"]
+    assert config.get("profile") == "ui"
+    assert capsys.readouterr().err == ""
+
+
+def test_a_key_after_a_same_indent_list_is_a_sibling_not_an_item(write_config):
+    write_config("hygiene:\n  complexity:\n    exclude:\n    - gen/*\n    max_ccn: 20\n")
+    assert config.get("hygiene.complexity.exclude") == ["gen/*"]
+    assert config.get("hygiene.complexity.max_ccn") == "20"
+
+
+def test_a_list_item_with_no_list_to_join_is_warned_about(write_config, capsys):
+    """A dropped item leaves its key reading as empty, so it is never silent."""
+    write_config("profile: ui\n- stray\n")
+    assert config.get("profile") == "ui"
+    err = capsys.readouterr().err
+    assert ":2 " in err and "'- stray'" in err

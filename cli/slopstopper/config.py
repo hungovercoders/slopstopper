@@ -95,16 +95,27 @@ def _strip_comment(line: str) -> str:
     return line
 
 
-def _pop_to_parent(stack: list, indent: int) -> object | None:
+def _pop_to_parent(stack: list, indent: int, list_item: bool = False) -> object | None:
+    """The container a line at `indent` belongs to.
+
+    A list item at the same indent as the key above it belongs to that
+    key (`key:` then `- item` with no extra indent is valid YAML, and what
+    many formatters write), so the key's container stays on the stack for
+    it: still an empty mapping before the first item, a list after.
+    """
     while stack and stack[-1][0] >= indent:
+        top_indent, top = stack[-1]
+        if list_item and top_indent == indent and (isinstance(top, list) or top == {}):
+            break
         stack.pop()
     if not stack:
         return None
     return stack[-1][1]
 
 
-def _handle_list_item(parent: object, item: re.Match, stack: list) -> None:
+def _handle_list_item(parent: object, item: re.Match, stack: list) -> bool:
     """Append a parsed list item (an `_LIST_ITEM_RE` match) to the parent.
+    False when the item has no list to go in.
 
     If the parent is an empty dict opened by `key:` with no value, this is
     actually a block list. Retroactively convert it to a list under the
@@ -114,7 +125,7 @@ def _handle_list_item(parent: object, item: re.Match, stack: list) -> None:
     value = _parse_scalar(item.group(1))
     if isinstance(parent, list):
         parent.append(value)
-        return
+        return True
     if isinstance(parent, dict) and not parent and len(stack) >= 2:
         grandparent = stack[-2][1]
         if isinstance(grandparent, dict):
@@ -123,7 +134,8 @@ def _handle_list_item(parent: object, item: re.Match, stack: list) -> None:
                     new_list: list = [value]
                     grandparent[k] = new_list
                     stack[-1] = (stack[-1][0], new_list)
-                    return
+                    return True
+    return False
 
 
 def _handle_key_value(parent: object, indent: int, kv: re.Match, stack: list) -> None:
@@ -159,17 +171,20 @@ def _load_yaml_subset(path: Path) -> dict:
         if not match:
             continue
         indent, body = len(match.group(1)), match.group(2)
-        parent = _pop_to_parent(stack, indent)
+        item = _LIST_ITEM_RE.match(body)
+        parent = _pop_to_parent(stack, indent, list_item=bool(item))
         if parent is None:
             return root
         if indent == 0 and body in _DOCUMENT_MARKERS:
             # `---` / `...` are valid, common and carry nothing, so there
             # is nothing to warn about.
             continue
-        item = _LIST_ITEM_RE.match(body)
         kv = None if item else _KV_RE.match(body)
         if item:
-            _handle_list_item(parent, item, stack)
+            if not _handle_list_item(parent, item, stack):
+                # An item with no list to join would otherwise vanish, and
+                # the key it was meant for would read as empty.
+                _warn_unparsed(path, lineno, raw_line)
         elif kv:
             _handle_key_value(parent, indent, kv, stack)
         else:
