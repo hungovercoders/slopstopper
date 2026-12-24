@@ -71,7 +71,7 @@
         <article class="lesson doc">
 <p>This file is the <strong>single source of truth</strong> for every per-path Content-Security-Policy relaxation on the SlopStopper site. The <code>ss:hygiene:csp-exceptions</code> check fails the build if <code>worker/headers.json</code> and this file disagree.</p>
 <h2 id="why-this-exists">Why this exists</h2>
-<p>The SlopStopper site ships a strict <code>default-src 'self'; script-src 'self'; style-src 'self'</code> CSP on every path. This is one of the security properties the suite advertises, and the DAST workflow exercises it.</p>
+<p>The SlopStopper site ships a strict <code>default-src 'self'; style-src 'self'</code> CSP on every path, with one third-party origin in <code>script-src</code>: the host's own analytics beacon (see <a href="#site-wide-baseline">Site-wide baseline</a>). This is one of the security properties the suite advertises, and the DAST workflow exercises it.</p>
 <p>But almost every real-world adopter eventually needs to admit <em>something</em> third-party: Google Tag Manager, Sentry, Intercom, an analytics tag, an embedded video, a comments widget. Telling adopters "just don't" is unhelpful. The honest answer is a pattern:</p>
 <ol>
   <li><strong>Default to the strictest CSP you can.</strong> Set it once for the whole site (the <code>/*</code> entry in <code>worker/headers.json</code>).</li>
@@ -101,10 +101,23 @@
 # prepend "sha384-" to the output</code></pre></div>
 <p>Re-run when the widget breaks after a third-party release.</p>
 <hr>
+<h2 id="site-wide-baseline">Site-wide baseline</h2>
+<p>The <code>/*</code> entry in <code>worker/headers.json</code> is the policy every page gets. It allows one origin that is not this site:</p>
+<ul>
+  <li><strong>Origin allowed:</strong> <code>https://static.cloudflareinsights.com</code></li>
+  <li><strong>Directives added:</strong> <code>script-src https://static.cloudflareinsights.com</code>. Nothing else: with Cloudflare's automatic setup the beacon reports to this site's own <code>/cdn-cgi/rum</code>, which <code>default-src 'self'</code> already allows</li>
+  <li><strong>Loader SRI:</strong> n/a in this repo. Cloudflare adds the <code>&lt;script&gt;</code> tag to each page as it serves it and puts its own <code>integrity</code> hash on the tag, so there is no hash here to refresh</li>
+  <li><strong>Why:</strong> <a href="https://developers.cloudflare.com/web-analytics/" rel="noopener noreferrer">Cloudflare Web Analytics</a> counts page views and measures load performance for real visitors. Cloudflare injects the beacon into every HTML page on the production zone, so it cannot be scoped to one path; blocked, it logs a console error on every page and collects nothing</li>
+  <li><strong>Approved by:</strong> the pull request that added this section (see <code>git log -S static.cloudflareinsights.com -- worker/headers.json</code>)</li>
+  <li><strong>Data leaving site:</strong> nothing leaves for a third-party origin beyond the script download, which gives <code>static.cloudflareinsights.com</code> the visitor's IP and User-Agent. The beacon then reports each page view and its load timings to Cloudflare through this site's own address. It sets no cookies. <code>app/privacy.html</code> says the same to visitors</li>
+  <li><strong>Refresh policy:</strong> none. To stop using it, turn Web Analytics off for the zone in the Cloudflare dashboard and remove the origin from both entries in <code>worker/headers.json</code> in the same pull request</li>
+</ul>
+<p>This is not an entry under <code>## Exceptions</code>, on purpose. An exception tells the DAST gate to let Medium CSP findings through on its path, and a site-wide one would do that for every page. The baseline gets no such allowance: a CSP finding on it fails DAST like any other. Every per-path entry below repeats the baseline origin, because a per-path policy replaces the site-wide one rather than adding to it.</p>
+<hr>
 <h2 id="exceptions">Exceptions</h2>
 <h3 id="feedbackhtml"><code>/feedback.html</code></h3>
 <ul>
-  <li><strong>Origin allowed:</strong> <code>https://giscus.app</code></li>
+  <li><strong>Origin allowed:</strong> <code>https://giscus.app</code>, plus the site-wide baseline's <code>https://static.cloudflareinsights.com</code> (this path's policy replaces the baseline, so it repeats it)</li>
   <li><strong>Directives added:</strong> <code>script-src https://giscus.app</code>, <code>frame-src https://giscus.app</code>, <code>style-src 'unsafe-inline' https://giscus.app</code> (Giscus loader injects <code>https://giscus.app/default.css</code> into the parent page; without this allow-list entry the iframe loads but collapses to zero height)</li>
   <li><strong>Loader SRI:</strong> <code>sha384-UwLZGbJGvkTzz0719+xEzUm/idqwzs0yZN8aB9Se5vUXHbyRyDWw9yqZTIsOsJ7x</code> (last refreshed when this exception was added; see refresh policy below)</li>
   <li><strong>Why:</strong> Embedded GitHub Discussions comments via <a href="https://giscus.app" rel="noopener noreferrer">Giscus</a> so visitors can leave feedback directly on the page without leaving the site</li>
@@ -114,7 +127,7 @@
   <li>Nothing until the visitor presses "Load comments from Giscus": <code>app/feedback.js</code> inserts the loader on that click, so reading the page sends nothing to <code>giscus.app</code></li>
   <li>After the click: visitor IP, User-Agent and referrer go to <code>giscus.app</code> when the iframe is fetched</li>
   <li>For commenters: GitHub identity (login, avatar URL) goes to <code>giscus.app</code> and back to <code>github.com</code> when posting</li>
-  <li>No analytics or telemetry from us, since Giscus is the only third-party</li>
+  <li>Nothing else beyond the site-wide analytics beacon described under the baseline above</li>
 </ul>
 </li>
   <li><strong>Refresh policy:</strong>
@@ -167,7 +180,7 @@
     </main>
     <footer>
         <p>SlopStopper is open source. <a href="https://github.com/hungovercoders/slopstopper" rel="noopener noreferrer">View the repository on GitHub</a>.</p>
-        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics. No cookies, no tracking scripts, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
+        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics and measures page views and load times with its Web Analytics. No cookies, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
     </footer>
     <script src="../../copy.js" defer></script>
 </body>

@@ -7,9 +7,11 @@ and this file disagree.
 
 ## Why this exists
 
-The SlopStopper site ships a strict `default-src 'self'; script-src
-'self'; style-src 'self'` CSP on every path. This is one of the security
-properties the suite advertises, and the DAST workflow exercises it.
+The SlopStopper site ships a strict `default-src 'self'; style-src 'self'`
+CSP on every path, with one third-party origin in `script-src`: the host's
+own analytics beacon (see [Site-wide baseline](#site-wide-baseline)). This
+is one of the security properties the suite advertises, and the DAST
+workflow exercises it.
 
 But almost every real-world adopter eventually needs to admit *something*
 third-party: Google Tag Manager, Sentry, Intercom, an analytics tag, an
@@ -79,11 +81,33 @@ Re-run when the widget breaks after a third-party release.
 
 ---
 
+## Site-wide baseline
+
+The `/*` entry in `worker/headers.json` is the policy every page gets. It
+allows one origin that is not this site:
+
+- **Origin allowed:** `https://static.cloudflareinsights.com`
+- **Directives added:** `script-src https://static.cloudflareinsights.com`. Nothing else: with Cloudflare's automatic setup the beacon reports to this site's own `/cdn-cgi/rum`, which `default-src 'self'` already allows
+- **Loader SRI:** n/a in this repo. Cloudflare adds the `<script>` tag to each page as it serves it and puts its own `integrity` hash on the tag, so there is no hash here to refresh
+- **Why:** [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) counts page views and measures load performance for real visitors. Cloudflare injects the beacon into every HTML page on the production zone, so it cannot be scoped to one path; blocked, it logs a console error on every page and collects nothing
+- **Approved by:** the pull request that added this section (see `git log -S static.cloudflareinsights.com -- worker/headers.json`)
+- **Data leaving site:** nothing leaves for a third-party origin beyond the script download, which gives `static.cloudflareinsights.com` the visitor's IP and User-Agent. The beacon then reports each page view and its load timings to Cloudflare through this site's own address. It sets no cookies. `app/privacy.html` says the same to visitors
+- **Refresh policy:** none. To stop using it, turn Web Analytics off for the zone in the Cloudflare dashboard and remove the origin from both entries in `worker/headers.json` in the same pull request
+
+This is not an entry under `## Exceptions`, on purpose. An exception tells
+the DAST gate to let Medium CSP findings through on its path, and a
+site-wide one would do that for every page. The baseline gets no such
+allowance: a CSP finding on it fails DAST like any other. Every per-path
+entry below repeats the baseline origin, because a per-path policy
+replaces the site-wide one rather than adding to it.
+
+---
+
 ## Exceptions
 
 ### `/feedback.html`
 
-- **Origin allowed:** `https://giscus.app`
+- **Origin allowed:** `https://giscus.app`, plus the site-wide baseline's `https://static.cloudflareinsights.com` (this path's policy replaces the baseline, so it repeats it)
 - **Directives added:** `script-src https://giscus.app`, `frame-src https://giscus.app`, `style-src 'unsafe-inline' https://giscus.app` (Giscus loader injects `https://giscus.app/default.css` into the parent page; without this allow-list entry the iframe loads but collapses to zero height)
 - **Loader SRI:** `sha384-UwLZGbJGvkTzz0719+xEzUm/idqwzs0yZN8aB9Se5vUXHbyRyDWw9yqZTIsOsJ7x` (last refreshed when this exception was added; see refresh policy below)
 - **Why:** Embedded GitHub Discussions comments via [Giscus](https://giscus.app) so visitors can leave feedback directly on the page without leaving the site
@@ -92,7 +116,7 @@ Re-run when the widget breaks after a third-party release.
   - Nothing until the visitor presses "Load comments from Giscus": `app/feedback.js` inserts the loader on that click, so reading the page sends nothing to `giscus.app`
   - After the click: visitor IP, User-Agent and referrer go to `giscus.app` when the iframe is fetched
   - For commenters: GitHub identity (login, avatar URL) goes to `giscus.app` and back to `github.com` when posting
-  - No analytics or telemetry from us, since Giscus is the only third-party
+  - Nothing else beyond the site-wide analytics beacon described under the baseline above
 - **Refresh policy:**
   - The SRI hash above must be refreshed when Giscus publishes a new release of their loader script. Refresh procedure:
     1. Recompute the hash with the `curl … openssl` command above

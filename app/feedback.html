@@ -124,12 +124,12 @@
         <section class="section csp-pattern-section">
             <span class="kicker">🔐 About the comments embed</span>
             <h2>A strict CSP with one documented exception.</h2>
-            <p>This page is the only one on the site that loads anything from a third party. It does so under a per-path exception to the Content Security Policy, documented in a ledger the CSP exceptions check keeps in step with the headers. The same approach works for a widget on your own site. <a href="docs/security/csp-exceptions.html">Read the guide →</a></p>
+            <p>Every page allows the host's analytics script; this page is the only one that loads anything else from a third party. It does so under a per-path exception to the Content Security Policy, documented in a ledger the CSP exceptions check keeps in step with the headers. The same approach works for a widget on your own site. <a href="docs/security/csp-exceptions.html">Read the guide →</a></p>
         </section>
     </main>
     <footer>
         <p>SlopStopper is open source. <a href="https://github.com/hungovercoders/slopstopper" rel="noopener noreferrer">View the repository on GitHub</a>.</p>
-        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics. No cookies, no tracking scripts, no per-request logs. <a href="privacy.html">Privacy</a></p>
+        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics and measures page views and load times with its Web Analytics. No cookies, no per-request logs. <a href="privacy.html">Privacy</a></p>
     </footer>
     <script src="feedback.js" defer></script>
 </body>

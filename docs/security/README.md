@@ -98,8 +98,10 @@ disk. Allowlist known false positives in the file SECRETS.md describes.
 
 ## CSP Exceptions
 
-The site ships a strict `default-src 'self'; script-src 'self'` Content
-Security Policy on every path. When a third-party widget is genuinely
+The site ships a strict `default-src 'self'` Content Security Policy on
+every path; the one third-party origin in it is the host's analytics
+beacon, which Cloudflare injects into every page and is documented as the
+site-wide baseline. When a third-party widget is genuinely
 required on a single page (e.g. Giscus on `/feedback.html`), we admit it
 via a **scoped, documented, SRI-pinned per-path exception** rather than
 weakening the site-wide CSP. The

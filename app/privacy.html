@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Privacy | SlopStopper</title>
-    <meta name="description" content="What slopstopper.dev collects (nothing of its own), what Cloudflare keeps as the host, and which other services the pages reach. Kept in step with the site's own configuration.">
+    <meta name="description" content="What slopstopper.dev collects (page views and load times, through its host), what Cloudflare keeps as the host, and which other services the pages reach. Kept in step with the site's own configuration.">
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FBF5EC">
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1B1612">
     <meta name="author" content="SlopStopper">
@@ -14,7 +14,7 @@
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://slopstopper.dev/privacy.html">
     <meta property="og:title" content="Privacy | SlopStopper">
-    <meta property="og:description" content="What this site collects, what its host keeps, and which other services its pages reach. No cookies, no tracking scripts.">
+    <meta property="og:description" content="What this site collects, what its host keeps, and which other services its pages reach. No cookies; one analytics script, from the host.">
     <meta property="og:site_name" content="SlopStopper">
     <meta property="og:image" content="https://slopstopper.dev/og-image.png">
     <meta property="og:image:type" content="image/png">
@@ -24,7 +24,7 @@
 
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Privacy | SlopStopper">
-    <meta name="twitter:description" content="What this site collects, what its host keeps, and which other services its pages reach. No cookies, no tracking scripts.">
+    <meta name="twitter:description" content="What this site collects, what its host keeps, and which other services its pages reach. No cookies; one analytics script, from the host.">
     <meta name="twitter:image" content="https://slopstopper.dev/og-image.png">
     <meta name="twitter:image:alt" content="SlopStopper: stop the slop. Deterministic feedback for AI-driven development.">
 
@@ -70,9 +70,9 @@
 
         <section class="section privacy-section" id="collects">
             <span class="kicker">What this site collects</span>
-            <h2>Nothing beyond what any host sees.</h2>
-            <p class="lede">There are no accounts, no forms, no cookies, and no analytics or tracking scripts.</p>
-            <p>The pages are static. The only scripts they load are the site's own: <code>theme.js</code>, which switches between the light and dark theme, <code>copy.js</code>, which powers the copy buttons on code blocks, <code>tabs.js</code>, which turns the features and tools pages' sections into tabs, and <code>feedback.js</code>, which loads the comments widget on the feedback page when you ask for it. The Content-Security-Policy on every path allows scripts and styles from this origin alone and none inline, so an analytics snippet or beacon cannot run even if one were injected. One page relaxes that policy for the comments widget, described below.</p>
+            <h2>Page views and load times. No cookies.</h2>
+            <p class="lede">There are no accounts, no forms and no cookies. One analytics script runs: Cloudflare Web Analytics, which counts page views and measures how quickly pages load.</p>
+            <p>The pages are static. Apart from that one, the only scripts they load are the site's own: <code>theme.js</code>, which switches between the light and dark theme, <code>copy.js</code>, which powers the copy buttons on code blocks, <code>tabs.js</code>, which turns the features and tools pages' sections into tabs, and <code>feedback.js</code>, which loads the comments widget on the feedback page when you ask for it. The Content-Security-Policy on every path allows styles from this origin alone, scripts from this origin and from <code>static.cloudflareinsights.com</code> (where Cloudflare serves its analytics script), and none inline, so no other snippet can run even if one were injected. One page relaxes that policy further for the comments widget. Both are described below.</p>
             <p>One setting stays in your browser: pressing the theme toggle in the header stores your choice of light or dark (the word <code>light</code> or <code>dark</code>, nothing else) in your browser's local storage, so the next page keeps it. It never leaves your browser, is cleared when you switch back to the theme your device already prefers, and is never written at all if you leave the toggle alone.</p>
         </section>
 
@@ -84,8 +84,9 @@
 
         <section class="section privacy-section" id="services">
             <span class="kicker">Other services the pages reach</span>
-            <h2>Giscus, on the feedback page only.</h2>
+            <h2>Cloudflare Web Analytics on every page, Giscus on the feedback page.</h2>
             <ul class="privacy-list">
+                <li><strong>Cloudflare Web Analytics, on every page.</strong> As it serves each page, Cloudflare adds a script from <code>static.cloudflareinsights.com</code>. The script uses your browser's own performance measurements to report the page view and how quickly the page loaded. It sends that to Cloudflare through this site's own address, not to a separate analytics domain, and it sets no cookies. Fetching the script gives Cloudflare your IP address and browser details, as fetching the page already does. Cloudflare states that Web Analytics does not collect or use visitors' personal data; see <a href="https://developers.cloudflare.com/web-analytics/about/" rel="noopener noreferrer">its description of the service</a>. The maintainers see totals only: which pages are read and how fast they load.</li>
                 <li><strong>Giscus, on the feedback page only, and only when you ask.</strong> <a href="feedback.html">The feedback page</a> offers comments from <a href="https://giscus.app" rel="noopener noreferrer">Giscus</a>. Nothing is fetched from <code>giscus.app</code> until you press "Load comments"; pressing it loads a script from Giscus in an iframe under a page-scoped exception to the site's Content-Security-Policy, and sends your IP address, browser details and the page address to Giscus. Reading the page without pressing it sends nothing to anyone but Cloudflare. Commenting means signing in to GitHub, so GitHub and Giscus both see that visit and your GitHub identity, and the comment itself is stored as a GitHub Discussion on the SlopStopper repository. See <a href="https://github.com/giscus/giscus/blob/main/PRIVACY-POLICY.md" rel="noopener noreferrer">Giscus's privacy policy</a> and <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener noreferrer">GitHub's privacy statement</a>. The exception, what leaves the site through it, and how the loader is pinned are written up in <a href="docs/security/csp-exceptions.html">the CSP exceptions doc</a>.</li>
                 <li><strong>Fonts</strong> are served from this site, not from a font service.</li>
                 <li><strong>Links</strong> go to GitHub and hungovercoders.com. Following one is a visit to that site, under its own policy.</li>
@@ -101,12 +102,12 @@
         <section class="section privacy-section" id="questions">
             <span class="kicker">Questions</span>
             <h2>Ask on GitHub.</h2>
-            <p><a href="https://github.com/hungovercoders/slopstopper/issues/new/choose" rel="noopener noreferrer">Open an issue</a> if anything here is unclear or looks out of date. This page was last checked against the site's configuration (<code>app/</code>, <code>worker/headers.json</code> and <code>wrangler.jsonc</code>) on <time datetime="2026-11-07">7 November 2026</time>.</p>
+            <p><a href="https://github.com/hungovercoders/slopstopper/issues/new/choose" rel="noopener noreferrer">Open an issue</a> if anything here is unclear or looks out of date. This page was last checked against the site's configuration (<code>app/</code>, <code>worker/headers.json</code> and <code>wrangler.jsonc</code>) on <time datetime="2026-12-24">24 December 2026</time>.</p>
         </section>
     </main>
     <footer>
         <p>SlopStopper is open source. <a href="https://github.com/hungovercoders/slopstopper" rel="noopener noreferrer">View the repository on GitHub</a>.</p>
-        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics. No cookies, no tracking scripts, no per-request logs. <a href="privacy.html" aria-current="page">Privacy</a></p>
+        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics and measures page views and load times with its Web Analytics. No cookies, no per-request logs. <a href="privacy.html" aria-current="page">Privacy</a></p>
     </footer>
 </body>
 </html>

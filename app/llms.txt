@@ -40,7 +40,7 @@ Needs Python; the installer also needs mise. Settings live in
 - [Learn](https://slopstopper.dev/learn.html): a course of twenty-two short lessons, one check at a time, run against a demo repo the CLI writes; each lesson is a page under /learn/, listed below
 - [Docs](https://slopstopper.dev/docs.html): the reference docs as pages under /docs/, listed below: what every check enforces and how to fix what it finds, installing and tuning the suite, the architecture
 - [Feedback](https://slopstopper.dev/feedback.html): report a bug or request a check
-- [Privacy](https://slopstopper.dev/privacy.html): what the site collects (nothing of its own), what Cloudflare keeps as the host, and which other services the pages reach
+- [Privacy](https://slopstopper.dev/privacy.html): what the site collects (page views and load times, through its host), what Cloudflare keeps as the host, and which other services the pages reach
 
 ## The course
 
