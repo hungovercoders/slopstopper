@@ -20,7 +20,7 @@ the end say when to open anything else.
 | ----------------------- | ------------------------------------------------- |
 | `task --list`           | every runnable task                               |
 | `task ss:hygiene:test`  | docs-size, docs-structure, docs-accuracy, entry-files, complexity |
-| `task ss:security:scan` | SAST, secrets, dependency scan                    |
+| `task ss:security:scan` | SAST, secrets, dependency CVEs, licences (`-- <url>` adds DAST) |
 
 ## Layout
 

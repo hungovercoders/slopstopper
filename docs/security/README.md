@@ -52,7 +52,9 @@ target named after it (`task ss:security:sast`,
 blocking finding lands on `main`. Disable one by listing its workflow under
 `workflows.disabled` in `.slopstopper.yml` (or by choosing a
 [profile](../architecture/PROFILES.md) that drops it). `task ss:security:scan`
-runs SAST, secrets, the dependency scan and the licence inventory in sequence.
+runs SAST, secrets, the dependency scan and the licence inventory in sequence;
+`task ss:security:scan -- <url>` adds DAST and the API header check against
+that URL.
 
 ## Static Application Security Testing (SAST)
 

@@ -14,14 +14,14 @@ The `task ss:hygiene:test` aggregate in Pass A is also what the installed **pre-
 
 **Two passes, in order:**
 
-### Pass A: Static checks (no URL, no build needed, runs in seconds)
+### Pass A: Static checks (no URL, no build and no Docker needed)
 
 Run the two static aggregates first. They cover every static workflow that ships with the install:
 
 ```bash
 npm install                  # pulls merged devDeps once
 task ss:hygiene:test         # docs-size + docs-structure + docs-accuracy + entry-files + csp-exceptions + privacy + complexity
-task ss:security:scan        # SAST + secrets + dependency CVEs + DAST (DAST needs a URL; skip or run it after Pass B)
+task ss:security:scan        # SAST + secrets + dependency CVEs + licences (DAST and API headers need a URL: Pass B)
 ```
 
 Or invoke each shim individually:
