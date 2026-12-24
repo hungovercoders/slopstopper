@@ -17,7 +17,7 @@ cat .ss/reports/licences/licences-report.md
 | Ecosystem | Source of the tree | Needs |
 | --------- | ------------------ | ----- |
 | npm | `package-lock.json` (lockfile version 2 or 3), at the root or one directory down; workspace packages are the repo's own code and are not judged | nothing installed: the lockfile records each package's `license` |
-| Python | `python3 -m pip inspect` of the interpreter the project is installed into; the report names which | the project's runtime dependencies (from `[project.dependencies]`, `[tool.poetry.dependencies]` or `requirements.txt`), or the project itself, installed there; extras and Poetry groups count only with `include_dev` (a `.venv/` beside the manifest is used first, then `python3` on PATH). A manifest that declares nothing readable judges no environment |
+| Python | `python3 -m pip inspect` of the interpreter the project is installed into; the report names which | the project's runtime dependencies (from `[project.dependencies]`, `[tool.poetry.dependencies]` or `requirements.txt`), or the project itself, installed there; extras and Poetry groups count only with `include_dev` (a `.venv/` beside the manifest is used first, then `python3` on PATH). Only the declared dependencies and what they require (`Requires-Dist`, an `extra == "x"` requirement only where that extra was asked for) are judged; pip, a test runner or a linter sharing the environment is not. A manifest that declares nothing readable judges no environment |
 
 `yarn.lock` and `pnpm-lock.yaml` carry no licence data and are reported
 as not judged. A repo with no manifest at all passes with nothing to say.
@@ -45,7 +45,13 @@ A licence is judged as an SPDX expression (`MIT`, `(MIT OR Apache-2.0)`,
 most lockfiles still carry (`GPL-3.0`, `GPL-2.0+`) are read as their
 current ids, common free-text names in Python metadata (`Apache License
 2.0`, `3-Clause BSD License`) as their SPDX id, and npm's `UNLICENSED`
-as an explicit refusal. Anything else, and a package that states no
+as an explicit refusal. Every id on the SPDX License List is a stated
+licence, so under an allowlist `CDDL-1.1` or `LGPL-2.0-or-later` is
+denied unless the policy allows it. A GNU family named without a version
+(`GPL`, `LGPL`, `AGPL`, `GFDL`) is denied when the allowlist holds no
+licence of that family. Several PyPI licence classifiers on one package
+are read as alternatives. Free text that is none of these (`BSD`, `Dual
+License`), and a package that states no
 licence, is **reported as unknown and never fails the run**, which is
 also how the dependency review treats a licence it cannot detect. The
 report lists them so a reader can look. The policy's lists may be block

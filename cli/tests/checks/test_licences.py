@@ -225,7 +225,8 @@ def test_python_packages_are_judged_from_pip_inspect(repo, monkeypatch, capsys):
     (repo / "pyproject.toml").write_text('[project]\nname = "my-tool"\nlicense = {text = "GPL-3.0-only"}\ndependencies = ["requests>=2", "Some_Package"]\n')
     _fake_pip(monkeypatch, [
         {"name": "my-tool", "version": "0.1", "license": "GPL-3.0-only"},
-        {"name": "requests", "version": "2.32.0", "license": "Apache-2.0"},
+        {"name": "requests", "version": "2.32.0", "license": "Apache-2.0",
+         "requires_dist": ["classified>=1", "Modern ; python_version >= '3.8'", "copyleft"]},
         {"name": "some-package", "version": "1.0", "license": "AGPL-3.0-only"},
         {"name": "classified", "version": "1.0", "license": "", "classifier": ["License :: OSI Approved :: MIT License"]},
         {"name": "modern", "version": "1.0", "license_expression": "MIT OR Apache-2.0"},
@@ -288,9 +289,12 @@ def test_the_installed_project_vouches_for_its_environment(repo, monkeypatch):
     tolerates), but the project itself is installed, so the environment is
     the project's and is judged rather than refused (#578)."""
     (repo / "pyproject.toml").write_text('[project]\nname = "tiny"\ndependencies = ["requests"]\n')
-    _fake_pip(monkeypatch, [{"name": "tiny", "version": "0.1", "license": "MIT"}, {"name": "urllib3", "version": "2.0", "license": "MIT"}])
+    _fake_pip(monkeypatch, [
+        {"name": "tiny", "version": "0.1", "license": "MIT", "requires_dist": ["requests", "urllib3"]},
+        {"name": "urllib3", "version": "2.0", "license": "MIT"},
+    ])
     assert licences.run() == 0
-    assert [p["name"] for p in _report().get("packages", [])] == ["urllib3"] or _report()["judged"] == 1
+    assert _report()["judged"] == 1
 
 
 def test_an_environment_without_the_declared_dependencies_cannot_run(repo, monkeypatch, capsys):
@@ -335,3 +339,114 @@ def test_nothing_to_inventory_passes(repo, capsys):
 
 def test_arguments_are_rejected(repo):
     assert licences.run(["--foo"]) == 2
+
+
+# ── what counts as a stated licence, and which packages are judged ──
+
+
+@pytest.mark.parametrize("licence", [
+    "LGPL-2.0-or-later", "CDDL-1.1", "CC-BY-NC-ND-4.0", "AGPL-1.0-or-later", "OSL-2.1", "GFDL-1.3-or-later",
+    "GPL", "LGPL", "GNU General Public License", "gpl-2.0-with-classpath-exception",
+])
+def test_a_copyleft_licence_outside_the_old_table_is_denied(repo, licence):
+    """Four packages under `LGPL-2.0-or-later`, `CDDL-1.1`,
+    `CC-BY-NC-ND-4.0` and `AGPL-1.0-or-later` passed an MIT/Apache/ISC
+    allowlist as "not SPDX": the check knew about seventy ids."""
+    (repo / "package-lock.json").write_text(_lock({"node_modules/a": _pkg(licence=licence)}))
+    assert licences.run() == 1
+    assert [p["licence"] for p in _report()["denied"]] == [licence]
+
+
+@pytest.mark.parametrize("licence", ["Dual License", "BSD", "SEE LICENSE IN LICENSE.md", "Custom-1.0", "Proprietary"])
+def test_free_text_is_still_unknown_not_denied(repo, licence):
+    (repo / "package-lock.json").write_text(_lock({"node_modules/a": _pkg(licence=licence)}))
+    assert licences.run() == 0
+    assert [p["licence"] for p in _report()["unknown"]] == [licence]
+
+
+def test_a_bare_family_name_is_unknown_when_the_policy_allows_one_of_the_family(repo):
+    policy = repo / ".github/dependency-review-config.yml"
+    policy.write_text(policy.read_text().replace("allow-licenses:", "allow-licenses:\n  - LGPL-3.0-only", 1))
+    (repo / "package-lock.json").write_text(_lock({
+        "node_modules/a": _pkg(licence="LGPL"), "node_modules/b": _pkg(licence="GPL"),
+    }))
+    assert licences.run() == 1
+    report = _report()
+    assert [p["name"] for p in report["unknown"]] == ["a"], "LGPL could mean the allowed LGPL-3.0-only"
+    assert [p["name"] for p in report["denied"]] == ["b"]
+
+
+def test_every_id_on_the_spdx_list_is_known():
+    current, _, deprecated = licences.SPDX_IDS_PATH.read_text().partition("# deprecated\n")
+    ids = [line for line in current.splitlines() if line and not line.startswith("#")]
+    assert len(ids) > 600 and "GPL-3.0" in deprecated.splitlines()
+    assert {x.lower() for x in ids} | {x.lower() for x in deprecated.split()} <= licences.KNOWN_SPDX
+    assert "mit" in licences.KNOWN_SPDX and "gpl" not in licences.KNOWN_SPDX
+
+
+@pytest.mark.parametrize(("classifier", "licence"), [
+    ("License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)", "GPL-3.0-or-later"),
+    ("License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)", "AGPL-3.0-or-later"),
+    ("License :: OSI Approved :: GNU Library or Lesser General Public License (LGPL)", "LGPL"),
+    ("License :: OSI Approved :: Eclipse Public License 2.0 (EPL-2.0)", "EPL-2.0"),
+    ("License :: OSI Approved :: European Union Public Licence 1.2 (EUPL 1.2)", "EUPL-1.2"),
+])
+def test_a_copyleft_classifier_is_a_stated_licence(repo, monkeypatch, classifier, licence):
+    """A package whose only licence statement was one of these classifiers
+    came out as "(none stated)" and passed."""
+    (repo / "pyproject.toml").write_text('[project]\nname = "tiny"\ndependencies = ["dep"]\n')
+    _fake_pip(monkeypatch, [{"name": "dep", "version": "1.0", "license": "", "classifier": [classifier]}])
+    assert licences.run() == 1
+    assert [(p["name"], p["licence"]) for p in _report()["denied"]] == [("dep", licence)]
+
+
+def test_two_licence_classifiers_are_alternatives(repo, monkeypatch):
+    (repo / "pyproject.toml").write_text('[project]\nname = "tiny"\ndependencies = ["dual"]\n')
+    _fake_pip(monkeypatch, [{"name": "dual", "version": "1.0", "classifier": [
+        "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+        "License :: OSI Approved :: MIT License",
+    ]}])
+    assert licences.run() == 0
+    assert _report()["judged"] == 1 and _report()["unknown"] == []
+
+
+def test_only_the_declared_dependencies_and_what_they_require_are_judged(repo, monkeypatch, capsys):
+    """With `dependencies = ["requests"]` and a `dev` extra naming pylint,
+    the report said the extra was not judged and then failed on pylint:
+    everything installed in the interpreter was judged."""
+    (repo / "pyproject.toml").write_text(
+        '[project]\nname = "tiny"\ndependencies = ["requests[socks]"]\n[project.optional-dependencies]\ndev = ["pylint"]\n'
+    )
+    installed = [
+        {"name": "tiny", "version": "0.1", "license": "MIT"},
+        {"name": "requests", "version": "2.32", "license": "Apache-2.0", "requires_dist": [
+            "idna<4,>=2.5", 'PySocks!=1.5.7,>=1.5.6; extra == "socks"', 'chardet<6,>=3.0.2; extra == "use-chardet-on-py3"',
+        ]},
+        {"name": "idna", "version": "3.7", "license": "BSD-3-Clause"},
+        {"name": "PySocks", "version": "1.7", "license": "BSD-3-Clause"},
+        {"name": "chardet", "version": "5.2", "license": "LGPL-2.1-or-later"},
+        {"name": "pylint", "version": "3.2", "license": "GPL-2.0-or-later", "requires_dist": ["astroid"]},
+        {"name": "astroid", "version": "3.2", "license": "LGPL-2.1-or-later"},
+        {"name": "pip", "version": "24.0", "license": "MIT"},
+    ]
+    _fake_pip(monkeypatch, installed)
+    assert licences.run() == 0
+    assert _report()["judged"] == 3, "requests, idna, and PySocks through the extra that was asked for"
+    out = capsys.readouterr().out
+    assert "1 optional (extras / Poetry group) dependencies not judged" in out
+    assert "4 other package(s) installed there are not required by the declared dependencies" in out
+
+
+def test_include_dev_judges_the_extras_and_what_they_require(repo, monkeypatch, write_config):
+    write_config("security:\n  licences:\n    include_dev: true\n")
+    (repo / "pyproject.toml").write_text(
+        '[project]\nname = "tiny"\ndependencies = []\n[project.optional-dependencies]\ndev = ["pylint"]\n'
+    )
+    _fake_pip(monkeypatch, [
+        {"name": "tiny", "version": "0.1", "license": "MIT"},
+        {"name": "pylint", "version": "3.2", "license": "GPL-2.0-or-later", "requires_dist": ["astroid"]},
+        {"name": "astroid", "version": "3.2", "license": "LGPL-2.1-or-later"},
+        {"name": "pip", "version": "24.0", "license": "GPL-3.0-only"},
+    ])
+    assert licences.run() == 1
+    assert sorted(p["name"] for p in _report()["denied"]) == ["astroid", "pylint"]

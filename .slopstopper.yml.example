@@ -457,8 +457,10 @@ security:
     fail_on: error
   # security:licences judges every resolved dependency's licence (npm from
   # package-lock.json, Python from `pip inspect`) against the allowlist the
-  # dependency review also reads. A licence it cannot read as SPDX is
-  # reported, never failed.
+  # dependency review also reads. Any id on the SPDX License List is judged;
+  # free text it cannot read as SPDX is reported, never failed. On Python
+  # only the declared dependencies and what they require are judged, not
+  # everything installed in the interpreter.
   licences:
     policy: .github/dependency-review-config.yml
     # npm devDependencies, Python extras and Poetry dependency groups do not
