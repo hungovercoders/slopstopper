@@ -470,7 +470,9 @@ def _add_serve(sub) -> None:
             "Environment:\n"
             "  PORT                    default 8080\n"
             "  SERVE_ROOT              explicit build-output dir\n"
-            "  SS_SERVER_HEADERS       explicit headers file (JSON rules or _headers), over headers.source\n\n"
+            "  SS_SERVER_HEADERS       explicit headers file (JSON rules or _headers), over headers.source\n"
+            "  SERVE_HTML_HANDLING     auto (default): /foo serves foo.html, /dir redirects to /dir/;\n"
+            "                          none: only the file the URL names. Over serve.html_handling\n\n"
             "Examples:\n"
             "  slopstopper serve\n"
             "  PORT=8000 SERVE_ROOT=dist/client slopstopper serve\n"
@@ -1012,6 +1014,10 @@ def _dispatch_serve() -> int:
     source = config.get("headers.source")
     if source and not os.environ.get("SS_SERVER_HEADERS") and Path(str(source)).is_file():
         os.environ["SS_SERVER_HEADERS"] = str(source)
+    # How URLs map to files, so the local server routes like the host does.
+    handling = config.get("serve.html_handling")
+    if handling and not os.environ.get("SERVE_HTML_HANDLING"):
+        os.environ["SERVE_HTML_HANDLING"] = str(handling)
     os.execvp("node", ["node", str(server_path)])
     return 1  # unreachable, because execvp doesn't return on success
 

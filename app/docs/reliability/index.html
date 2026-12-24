@@ -248,6 +248,16 @@ SMOKE_TEST_URL=https://your-site.example.com task ss:reliability:smoke</code></p
 <div class="codeblock codeblock--yaml" tabindex="0"><pre><code>reliability:
   workers: 1        # or 2, or 50%</code></pre></div>
 <p><code>PLAYWRIGHT_WORKERS</code> in the environment wins over the key. Set <code>1</code> when parallel requests trip a rate limit or a WAF on the audited site. An ejected config under <code>.ss/</code> overrides the bundled one, so a copy ejected by an earlier release still says <code>workers: 1</code> in CI: delete it, then eject again and re-apply your edits if you still need them.</p>
+<h3 id="how-the-local-server-routes">How the local server routes</h3>
+<p>On a pull request these checks audit your build on <code>slopstopper serve</code>, so it has to route like the host you deploy to. <code>serve.html_handling</code> in <code>.slopstopper.yml</code> (or <code>SERVE_HTML_HANDLING</code>) picks how:</p>
+<div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
+  <thead><tr><th>Value</th><th><code>/about</code></th><th><code>/docs</code></th><th><code>/docs/</code></th><th>For</th></tr></thead>
+  <tbody>
+    <tr><td><code>auto</code> (default)</td><td>serves the HTML file of that name</td><td>301 to <code>/docs/</code></td><td>serves that directory's index page</td><td>Cloudflare Pages, Netlify, GitHub Pages and most static hosts</td></tr>
+    <tr><td><code>none</code></td><td>404</td><td>404</td><td>404</td><td>a host with no HTML handling: only the file the URL names is served, and <code>/</code> is <code>/index.html</code></td></tr>
+  </tbody>
+</table></div>
+<p>The redirect matters for links: served at <code>/docs</code>, a page's <code>href="guide.html"</code> would resolve to <code>/guide.html</code>, a broken link that does not exist on the host.</p>
 <h3 id="adding-pages-to-the-smoke-check">Adding pages to the smoke check</h3>
 <p>The portable smoke spec at <a href="https://github.com/hungovercoders/slopstopper/blob/main/cli/slopstopper/data/tests/smoke.spec.ts" rel="noopener noreferrer"><code>cli/slopstopper/data/tests/smoke.spec.ts</code></a> iterates over <code>SMOKE_PAGES</code>. Adding coverage is an env var, not a code change:</p>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>SMOKE_TEST_URL=https://your-site.example.com \

@@ -15,7 +15,17 @@
  *
  * Auto-detect probes ./dist/client, ./dist, ./build, ./out, ./public,
  * ./app in that order and picks the first one containing index.html.
- * Pretty URLs: /foo → /foo.html or /foo/index.html (whichever exists).
+ *
+ * How a URL maps to a file follows SERVE_HTML_HANDLING (the CLI fills it
+ * from `serve.html_handling` in .slopstopper.yml), so a link that works
+ * here works on the host and the other way round:
+ *   auto (default)  what most static hosts do (Cloudflare Pages, Netlify,
+ *                   GitHub Pages): /foo serves foo.html, /dir/ serves
+ *                   dir/index.html, and /dir redirects (301) to /dir/ so
+ *                   the page's relative links resolve as they will there.
+ *   none            the file the URL names and nothing else, with / as
+ *                   /index.html. For a host that does no HTML handling
+ *                   (Cloudflare Workers assets with html_handling "none").
  *
  * Headers (optional). Both Cloudflare/Netlify native `_headers` text
  * format and slopstopper.dev's `worker/headers.json` JSON shape are
@@ -38,6 +48,7 @@ const path = require('path');
 
 const PORT = parseInt(process.env.PORT || '8080', 10);
 const CWD = process.cwd();
+const HTML_HANDLING = (process.env.SERVE_HTML_HANDLING || 'auto').trim().toLowerCase();
 
 
 function findServeRoot() {
@@ -47,12 +58,15 @@ function findServeRoot() {
 			console.error(`SERVE_ROOT=${process.env.SERVE_ROOT} does not exist (resolved to ${abs})`);
 			process.exit(1);
 		}
-		return abs;
+		// Every served file is compared against the root by its real path, so
+		// the root is taken by its real path too. A symlinked root (a build
+		// output linked into place) otherwise answered 403 to every request.
+		return fs.realpathSync(abs);
 	}
 	const candidates = ['dist/client', 'dist', 'build', 'out', 'public', 'app'];
 	for (const candidate of candidates) {
 		const abs = path.resolve(CWD, candidate);
-		if (fs.existsSync(path.join(abs, 'index.html'))) return abs;
+		if (fs.existsSync(path.join(abs, 'index.html'))) return fs.realpathSync(abs);
 	}
 	console.error(`Could not auto-detect SERVE_ROOT. Tried: ${candidates.join(', ')}`);
 	console.error('Set SERVE_ROOT explicitly, e.g. SERVE_ROOT=dist/client slopstopper serve');
@@ -221,6 +235,7 @@ const MIME = {
 	'.jpeg': 'image/jpeg',
 	'.gif': 'image/gif',
 	'.webp': 'image/webp',
+	'.avif': 'image/avif',
 	'.svg': 'image/svg+xml',
 	'.ico': 'image/x-icon',
 	'.txt': 'text/plain; charset=utf-8',
@@ -228,27 +243,44 @@ const MIME = {
 	'.webmanifest': 'application/manifest+json',
 	'.woff': 'font/woff',
 	'.woff2': 'font/woff2',
+	'.ttf': 'font/ttf',
+	'.otf': 'font/otf',
+	'.pdf': 'application/pdf',
+	'.wasm': 'application/wasm',
+	'.map': 'application/json',
+	'.mp4': 'video/mp4',
+	'.webm': 'video/webm',
+	'.mp3': 'audio/mpeg',
 };
 
 
-function resolveCandidate(urlPath) {
-	const stripped = urlPath.endsWith('/') ? urlPath.slice(0, -1) : urlPath;
-	const candidates = stripped === ''
-		? [path.join(SERVE_ROOT, 'index.html')]
-		: [
-			path.join(SERVE_ROOT, stripped),
-			path.join(SERVE_ROOT, `${stripped}.html`),
-			path.join(SERVE_ROOT, stripped, 'index.html'),
-		];
-	for (const candidate of candidates) {
-		try {
-			const stat = fs.statSync(candidate);
-			if (stat.isFile()) return candidate;
-		} catch (_) {
-			/* not found, try next */
-		}
+function isFile(candidate) {
+	try {
+		return fs.statSync(candidate).isFile();
+	} catch (_) {
+		return false;
 	}
-	return null;
+}
+
+
+// The file a URL path serves, as { file }, or { redirect: true } when the
+// path names a directory without its trailing slash, or null.
+function resolveCandidate(urlPath, root = SERVE_ROOT, handling = HTML_HANDLING) {
+	const stripped = urlPath.endsWith('/') ? urlPath.slice(0, -1) : urlPath;
+	if (stripped === '') return { file: path.join(root, 'index.html') };
+	if (handling === 'none') {
+		const exact = path.join(root, urlPath);
+		return isFile(exact) ? { file: exact } : null;
+	}
+	for (const candidate of [path.join(root, stripped), path.join(root, `${stripped}.html`)]) {
+		if (isFile(candidate)) return { file: candidate };
+	}
+	const index = path.join(root, stripped, 'index.html');
+	if (!isFile(index)) return null;
+	// Served at /dir, the page's relative links would resolve against the
+	// parent (guide.html → /guide.html), which is not where a host that
+	// redirects to /dir/ sends them.
+	return urlPath.endsWith('/') ? { file: index } : { redirect: true };
 }
 
 
@@ -264,7 +296,17 @@ const server = http.createServer((req, res) => {
 
 	const securityHeaders = headersForPath(HEADER_RULES, urlPath === '' ? '/' : urlPath);
 
-	const target = resolveCandidate(urlPath);
+	const found = resolveCandidate(urlPath);
+	if (found && found.redirect) {
+		// The path as the client sent it, with one leading slash so the
+		// Location can never be read as another host (`//example.com/`).
+		const [rawPath, ...query] = req.url.split('?');
+		const location = `/${rawPath.replace(/^\/+/, '')}/${query.length ? `?${query.join('?')}` : ''}`;
+		res.writeHead(301, { Location: location, ...securityHeaders });
+		res.end();
+		return;
+	}
+	const target = found && found.file;
 	if (!target) {
 		res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', ...securityHeaders });
 		res.end(`<h1>404 Not Found</h1><pre>${urlPath}</pre>`);
@@ -302,12 +344,17 @@ const server = http.createServer((req, res) => {
 // is `require`d by a test harness, the parser functions are reachable
 // via module.exports below without spawning a real listener.
 if (require.main === module) {
+	if (!['auto', 'none'].includes(HTML_HANDLING)) {
+		console.error(`SERVE_HTML_HANDLING=${process.env.SERVE_HTML_HANDLING} is not one of: auto, none`);
+		process.exit(1);
+	}
 	SERVE_ROOT = findServeRoot();
 	HEADERS_PATH = findHeadersFile();
 	HEADER_RULES = loadHeaderRules(HEADERS_PATH);
 	server.listen(PORT, () => {
 		console.log(`Slopstopper server: http://localhost:${PORT}`);
 		console.log(`Serving from: ${path.relative(CWD, SERVE_ROOT) || '.'}`);
+		if (HTML_HANDLING !== 'auto') console.log(`HTML handling: ${HTML_HANDLING}`);
 		if (HEADERS_PATH) {
 			console.log(`Applying headers from: ${path.relative(CWD, HEADERS_PATH)} (${HEADER_RULES.length} rule${HEADER_RULES.length === 1 ? '' : 's'})`);
 		}
@@ -321,4 +368,5 @@ module.exports = {
 	loadHeaderRules,
 	matchesPattern,
 	headersForPath,
+	resolveCandidate,
 };

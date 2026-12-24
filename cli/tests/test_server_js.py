@@ -1,4 +1,4 @@
-"""Tests for the bundled `server.js` header parsers.
+"""Tests for the bundled `server.js`: its header parsers and its routing.
 
 The server is JavaScript, not Python, so these tests invoke `node` in a
 subprocess to load `server.js` as a module, then exercise its exported
@@ -12,7 +12,10 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import subprocess
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -185,3 +188,129 @@ def test_headers_for_path_matches_glob_and_exact(tmp_path):
     # The OG image gets both /* and its exact-match rule; later rules win for overlapping keys.
     assert result["og"]["X-Frame-Options"] == "DENY"
     assert result["og"]["Cross-Origin-Resource-Policy"] == "cross-origin"
+
+
+# ── routing, against the real server ─────────────────────────────
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _clean_env() -> dict[str, str]:
+    """The environment without the server's own settings, which another
+    test in the same process may have left behind."""
+    settings = ("SS_SERVER_HEADERS", "SERVE_HTML_HANDLING", "SERVE_ROOT", "PORT")
+    return {key: value for key, value in os.environ.items() if key not in settings}
+
+
+@pytest.fixture
+def serve(tmp_path):
+    """Start `node server.js` over a small site; yields a function that
+    starts it (root and env are the caller's) and returns its base URL."""
+    site = tmp_path / "site"
+    (site / "docs").mkdir(parents=True)
+    (site / "index.html").write_text("<h1>home</h1>")
+    (site / "features.html").write_text("<h1>features</h1>")
+    (site / "docs" / "index.html").write_text('<a href="guide.html">guide</a>')
+    (site / "docs" / "guide.html").write_text("<h1>guide</h1>")
+    (site / "hero.avif").write_bytes(b"avif")
+    (site / "paper.pdf").write_bytes(b"%PDF-")
+    (site / "app.wasm").write_bytes(b"\0asm")
+    procs = []
+
+    def start(root: Path = site, **env: str) -> str:
+        port = _free_port()
+        proc = subprocess.Popen(
+            ["node", str(SERVER_JS)], cwd=tmp_path,
+            env={**_clean_env(), "SERVE_ROOT": str(root), "PORT": str(port), **env},
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        procs.append(proc)
+        assert "Slopstopper server" in proc.stdout.readline()
+        return f"http://127.0.0.1:{port}"
+
+    yield start
+    for proc in procs:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def _get(url: str) -> tuple[int, dict[str, str], bytes]:
+    """GET without following a redirect: (status, headers, body)."""
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect(), urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(url, timeout=10) as resp:
+            return resp.status, dict(resp.headers.items()), resp.read()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers.items()), e.read()
+
+
+def test_a_directory_without_its_slash_redirects_to_it(serve):
+    """Served at /docs, the page's `guide.html` resolves to /guide.html, a
+    404 that no real host produces: they redirect to /docs/ first."""
+    base = serve()
+    status, headers, _ = _get(f"{base}/docs")
+    assert (status, headers["Location"]) == (301, "/docs/")
+    assert _get(f"{base}/docs/")[0] == 200
+    assert _get(f"{base}/docs/guide.html")[0] == 200
+
+
+def test_the_redirect_keeps_the_query_and_never_names_another_host(serve):
+    base = serve()
+    assert _get(f"{base}/docs?utm=1")[1]["Location"] == "/docs/?utm=1"
+    status, headers, _ = _get(f"{base}//docs")
+    assert status == 301 and headers["Location"] == "/docs/"
+
+
+def test_pretty_urls_resolve_by_default(serve):
+    base = serve()
+    assert _get(f"{base}/features")[0] == 200
+    assert _get(f"{base}/")[0] == 200
+    assert _get(f"{base}/nope")[0] == 404
+
+
+def test_html_handling_none_serves_only_the_file_the_url_names(serve):
+    """What a host with no HTML handling does (this repo's own Worker):
+    /features is a 404 there, so it must be one here."""
+    base = serve(SERVE_HTML_HANDLING="none")
+    assert _get(f"{base}/")[0] == 200
+    assert _get(f"{base}/features.html")[0] == 200
+    assert _get(f"{base}/docs/index.html")[0] == 200
+    assert _get(f"{base}/features")[0] == 404
+    assert _get(f"{base}/docs")[0] == 404
+    assert _get(f"{base}/docs/")[0] == 404
+
+
+def test_an_unknown_html_handling_is_refused(tmp_path):
+    proc = subprocess.run(
+        ["node", str(SERVER_JS)], cwd=tmp_path, capture_output=True, text=True, timeout=30,
+        env={**_clean_env(), "SERVE_ROOT": str(tmp_path), "SERVE_HTML_HANDLING": "pretty"},
+    )
+    assert proc.returncode == 1
+    assert "not one of: auto, none" in proc.stderr
+
+
+def test_a_symlinked_root_is_served(serve, tmp_path):
+    """Every request answered 403: the root was compared by the path given
+    and each file by its real path."""
+    link = tmp_path / "linked"
+    link.symlink_to(tmp_path / "site")
+    base = serve(link)
+    assert _get(f"{base}/")[0] == 200
+    assert _get(f"{base}/docs/guide.html")[0] == 200
+
+
+@pytest.mark.parametrize(
+    ("name", "content_type"),
+    [("hero.avif", "image/avif"), ("paper.pdf", "application/pdf"), ("app.wasm", "application/wasm")],
+)
+def test_common_assets_are_served_with_their_type(serve, name, content_type):
+    assert _get(f"{serve()}/{name}")[1]["Content-Type"] == content_type

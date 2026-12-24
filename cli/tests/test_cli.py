@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -1018,3 +1019,18 @@ def test_config_get_prints_a_section_as_json_not_a_python_repr(isolated_cwd, cap
     write_config("pages:\n  smoke: /\n  e2e: /docs\n")
     assert cli.main(["config", "get", "pages"]) == 0
     assert json.loads(capsys.readouterr().out) == {"smoke": "/", "e2e": "/docs"}
+
+
+def test_serve_takes_html_handling_from_config_unless_the_environment_sets_it(monkeypatch, isolated_cwd, write_config):
+    """The local server has to route like the host the site deploys to."""
+    write_config("serve:\n  html_handling: none\n")
+    monkeypatch.setattr(cli.shutil, "which", lambda _: "/usr/bin/node")
+    monkeypatch.setattr(cli.os, "execvp", lambda file, args: None)
+    monkeypatch.delenv("SERVE_HTML_HANDLING", raising=False)
+    monkeypatch.setattr(cli.os, "environ", dict(os.environ))
+    cli.main(["serve"])
+    assert cli.os.environ["SERVE_HTML_HANDLING"] == "none"
+
+    cli.os.environ["SERVE_HTML_HANDLING"] = "auto"
+    cli.main(["serve"])
+    assert cli.os.environ["SERVE_HTML_HANDLING"] == "auto"

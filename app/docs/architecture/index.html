@@ -85,6 +85,7 @@
   <li>Static HTML/CSS/JS pages served in production by a Cloudflare Worker with the <code>[assets]</code> binding.</li>
   <li>Local development and DAST use <code>slopstopper serve</code> (the bundled static server inside slopstopper-cli).</li>
   <li>Security headers live in <code>worker/headers.json</code>. The Worker applies them per path on every response, <code>slopstopper serve</code> applies the same file locally, and the CSP-drift gate reads it too, so prod and local stay identical.</li>
+  <li>The Worker serves assets with <code>html_handling: "none"</code>: a URL names a file or it is a 404. <code>.slopstopper.yml</code> sets <code>serve.html_handling: none</code> so <code>slopstopper serve</code> routes the same way, and a link that only a more forgiving server would resolve fails on the pull request.</li>
 </ul>
 <h2 id="project-layout">Project Layout</h2>
 <p><code>AGENTS.md</code> carries the top-level layout. What it leaves out:</p>

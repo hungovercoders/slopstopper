@@ -22,6 +22,10 @@ Notation: C4 (Context + Container).
 - Security headers live in `worker/headers.json`. The Worker applies them
   per path on every response, `slopstopper serve` applies the same file
   locally, and the CSP-drift gate reads it too, so prod and local stay identical.
+- The Worker serves assets with `html_handling: "none"`: a URL names a file
+  or it is a 404. `.slopstopper.yml` sets `serve.html_handling: none` so
+  `slopstopper serve` routes the same way, and a link that only a more
+  forgiving server would resolve fails on the pull request.
 
 ## Project Layout
 

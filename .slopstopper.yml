@@ -23,6 +23,12 @@ headers:
   source: worker/headers.json
   format: json
 
+# The Worker serves assets with html_handling "none" (wrangler.jsonc): a URL
+# names a file or it is a 404. The local server routes the same way, so a
+# link only a more forgiving server would resolve fails on the PR.
+serve:
+  html_handling: none
+
 # slopstopper.dev URLs, used by scheduled smoke + DAST + CWV.
 urls:
   production: https://slopstopper.dev

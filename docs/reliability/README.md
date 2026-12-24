@@ -258,6 +258,17 @@ reliability:
 
 `PLAYWRIGHT_WORKERS` in the environment wins over the key. Set `1` when parallel requests trip a rate limit or a WAF on the audited site. An ejected config under `.ss/` overrides the bundled one, so a copy ejected by an earlier release still says `workers: 1` in CI: delete it, then eject again and re-apply your edits if you still need them.
 
+### How the local server routes
+
+On a pull request these checks audit your build on `slopstopper serve`, so it has to route like the host you deploy to. `serve.html_handling` in `.slopstopper.yml` (or `SERVE_HTML_HANDLING`) picks how:
+
+| Value | `/about` | `/docs` | `/docs/` | For |
+|---|---|---|---|---|
+| `auto` (default) | serves the HTML file of that name | 301 to `/docs/` | serves that directory's index page | Cloudflare Pages, Netlify, GitHub Pages and most static hosts |
+| `none` | 404 | 404 | 404 | a host with no HTML handling: only the file the URL names is served, and `/` is `/index.html` |
+
+The redirect matters for links: served at `/docs`, a page's `href="guide.html"` would resolve to `/guide.html`, a broken link that does not exist on the host.
+
 ### Adding pages to the smoke check
 
 The portable smoke spec at [`cli/slopstopper/data/tests/smoke.spec.ts`](../../cli/slopstopper/data/tests/smoke.spec.ts) iterates over `SMOKE_PAGES`. Adding coverage is an env var, not a code change:

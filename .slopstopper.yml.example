@@ -173,6 +173,22 @@ urls:
   production:
   preview:
 
+# ── Local server (slopstopper serve) ─────────────────────────────────
+# The static server the PR-time checks audit a local build on. It should
+# route like the host the site deploys to, or a link passes every PR
+# check and breaks after deploy (and the reverse).
+#
+#   auto   what most static hosts do (Cloudflare Pages, Netlify, GitHub
+#          Pages): /about serves about.html, /docs/ serves docs/index.html
+#          and /docs redirects to /docs/. The default.
+#   none   only the file the URL names, with / as /index.html. For a host
+#          that does no HTML handling (Cloudflare Workers static assets
+#          with html_handling "none").
+#
+# SERVE_HTML_HANDLING in the environment wins over this.
+serve:
+  html_handling: auto
+
 # ── Pages to audit on each dynamic check ─────────────────────────────
 # Hand-list of paths each reliability check audits. It is simple and
 # predictable, but it goes stale every time a new page or content type
