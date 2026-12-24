@@ -24,8 +24,8 @@ DEFAULT_EXCLUDE = ["docs/archive/**"]
 
 
 def exclude_patterns() -> list[str]:
-    raw = config.get("hygiene.docs.exclude", DEFAULT_EXCLUDE)
-    patterns = [str(p).strip().removeprefix("./") for p in (raw if isinstance(raw, list) else [raw]) if str(p).strip()]
+    raw = config.get_list("hygiene.docs.exclude", DEFAULT_EXCLUDE)
+    patterns = [str(p).strip().removeprefix("./") for p in raw if str(p).strip()]
     usable = []
     for pattern in patterns:
         if pattern.startswith(("/", "~")) or ".." in Path(pattern).parts:

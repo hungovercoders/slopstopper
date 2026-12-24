@@ -117,9 +117,7 @@ def _lizard_available() -> bool:
 
 
 def _excludes() -> tuple[str, ...]:
-    extra = config.get("hygiene.complexity.exclude", []) or []
-    if not isinstance(extra, list):
-        extra = [extra]
+    extra = config.get_list("hygiene.complexity.exclude")
     return DEFAULT_EXCLUDES + tuple(str(p).strip() for p in extra if str(p).strip())
 
 

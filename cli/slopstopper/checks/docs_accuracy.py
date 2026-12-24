@@ -237,8 +237,7 @@ def _exists_in_repo(ref: str) -> bool:
 
 
 def _ignored_ref_patterns() -> list[str]:
-    raw = config.get("hygiene.docs_accuracy.ignore_refs", []) or []
-    patterns = raw if isinstance(raw, list) else [raw]
+    patterns = config.get_list("hygiene.docs_accuracy.ignore_refs")
     return [str(p).strip().removeprefix("./") for p in patterns if str(p).strip()]
 
 
@@ -327,8 +326,7 @@ def _collect_extra_targets(
     primary = set(primary_targets if primary_targets is not None else _collect_targets())
     excludes = _docs.exclude_patterns()
     root = Path.cwd().resolve()
-    raw = config.get("hygiene.docs_accuracy.extra_paths", []) or []
-    patterns = raw if isinstance(raw, list) else [raw]
+    patterns = config.get_list("hygiene.docs_accuracy.extra_paths")
     out: list[Path] = []
     for pattern in patterns:
         for hit in _glob_extra_pattern(pattern, root):

@@ -377,7 +377,7 @@ def _resolve_options(parsed: argparse.Namespace) -> dict:
         or config.get_int("api.health.expect_status", DEFAULT_EXPECT_STATUS),
         "require_json": not parsed.allow_non_json
         and config.get_bool("api.health.require_json", True),
-        "require_fields": list(parsed.require_field or config.get("api.health.require_fields", []) or []),
+        "require_fields": list(parsed.require_field or config.get_list("api.health.require_fields")),
         "expect_fields": config.get("api.health.expect_fields", {}) or {},
         "max_response_ms": parsed.max_response_ms or config.get_int("api.health.max_response_ms", None),
     }

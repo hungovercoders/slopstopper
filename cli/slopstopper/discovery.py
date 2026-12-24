@@ -292,7 +292,7 @@ def _resolve_base_ref() -> str:
 
 
 def _any_cross_cutting_change(files: list[str]) -> Optional[str]:
-    cross_cutting = list(config.get("reliability.coverage.cross_cutting_paths", []) or [])
+    cross_cutting = [str(p) for p in config.get_list("reliability.coverage.cross_cutting_paths")]
     for file_path in files:
         if _file_matches_any_glob(file_path, cross_cutting):
             return file_path

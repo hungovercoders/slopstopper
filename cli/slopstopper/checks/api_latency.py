@@ -437,7 +437,7 @@ def _env_paths() -> list[str]:
 def _resolve_options(parsed: argparse.Namespace) -> dict:
     return {
         "base_path": config.get("api.base_path", "") or "",
-        "paths": list(parsed.path or _env_paths() or config.get("api.latency.paths", []) or []),
+        "paths": list(parsed.path or _env_paths() or config.get_list("api.latency.paths")),
         "samples": parsed.samples or config.get_int("api.latency.samples", DEFAULT_SAMPLES),
         "warmup": parsed.warmup if parsed.warmup is not None else config.get_int("api.latency.warmup", DEFAULT_WARMUP),
         "median_ms": parsed.median_ms or config.get_int("api.latency.median_ms", None),

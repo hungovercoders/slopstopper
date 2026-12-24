@@ -704,9 +704,9 @@ def _resolve_opts(parsed: argparse.Namespace) -> dict:
         "sitemap_path": _resolve_path(parsed.path),
         "llms_path": parsed.llms_path or config.get("reliability.sitemap.llms_path") or DEFAULT_LLMS_PATH,
         "max_pages": parsed.max_pages or config.get_int("reliability.sitemap.max_pages", DEFAULT_MAX_PAGES),
-        "ignore_paths": list(parsed.ignore or config.get("reliability.sitemap.ignore_paths", []) or []),
+        "ignore_paths": list(parsed.ignore or config.get_list("reliability.sitemap.ignore_paths")),
         "llms_ignore_paths": list(
-            parsed.llms_ignore or config.get("reliability.sitemap.llms_ignore_paths", []) or []
+            parsed.llms_ignore or config.get_list("reliability.sitemap.llms_ignore_paths")
         ),
         "allow_orphans": not parsed.strict_orphans
         and config.get_bool("reliability.sitemap.allow_orphans", True),

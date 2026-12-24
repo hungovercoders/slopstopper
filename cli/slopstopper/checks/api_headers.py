@@ -425,7 +425,7 @@ def _env_paths() -> list[str]:
 def _resolve_options(parsed: argparse.Namespace) -> dict:
     return {
         "base_path": config.get("api.base_path", "") or "",
-        "paths": list(parsed.path or _env_paths() or config.get("api.headers.paths", []) or []),
+        "paths": list(parsed.path or _env_paths() or config.get_list("api.headers.paths")),
         "require_hsts": not parsed.no_require_hsts
         and config.get_bool("api.headers.require_hsts", True),
         "require_nosniff": not parsed.no_require_nosniff
@@ -433,7 +433,7 @@ def _resolve_options(parsed: argparse.Namespace) -> dict:
         "allow_wildcard_cors": parsed.allow_wildcard_cors
         or config.get_bool("api.headers.allow_wildcard_cors", False),
         "allowed_origins": list(
-            parsed.allowed_origin or config.get("api.headers.allowed_origins", []) or []
+            parsed.allowed_origin or config.get_list("api.headers.allowed_origins")
         ),
     }
 

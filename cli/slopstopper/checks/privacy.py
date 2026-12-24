@@ -434,7 +434,7 @@ def _check_date(text: str, page: Path) -> list[dict]:
 def _evaluate(root: Path, page: Path, host_config: tuple[Path, str] | None, rules: list[dict]) -> tuple[list[dict], dict]:
     text = _page_text(page)
     names = [host_config[1]] if host_config else []
-    names += [str(n) for n in (config.get("privacy.hosts", []) or [])]
+    names += [str(n) for n in config.get_list("privacy.hosts")]
     origins = _third_party_origins(rules)
     logs_on = _logs_enabled(host_config[0]) if host_config else False
     rel = page.relative_to(root) if page.is_absolute() else page
