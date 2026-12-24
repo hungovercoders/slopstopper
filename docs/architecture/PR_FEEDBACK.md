@@ -27,6 +27,11 @@ renders a single rolling comment covering every check:
 A green PR gets three lines and a group listing; a red one leads with
 the failures and folds the rest away.
 
+It re-renders each time a check finishes on the PR's head commit: the
+checks the pull request started, and the preview checks
+`ss-cloudflare-deployed.yml` dispatches on its branch once the preview is
+up. A pull request from a fork gets the summary too.
+
 **Compact per-check comments.** `slopstopper emit <check> --target
 pr-comment` no longer posts the report. It posts a verdict line, the
 failing items, and the report folded into a `<details>`:

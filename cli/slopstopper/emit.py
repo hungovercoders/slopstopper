@@ -60,6 +60,7 @@ import os
 import shutil
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 from slopstopper import comment as comment_mod
@@ -287,11 +288,58 @@ def emit_pr_comment(
 # ── aggregate PR summary ─────────────────────────────────────────
 
 
+def _open_pr_numbers(endpoint: str, head_sha: str) -> list[int]:
+    """The open pull requests an endpoint lists whose head is `head_sha`."""
+    result = _gh("api", endpoint, capture=True)
+    if result.returncode != 0:
+        return []
+    try:
+        pulls = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return []
+    numbers = []
+    for pull in pulls if isinstance(pulls, list) else []:
+        if not isinstance(pull, dict) or pull.get("state") != "open":
+            continue
+        head = pull.get("head")
+        if isinstance(head, dict) and head.get("sha") == head_sha and isinstance(pull.get("number"), int):
+            numbers.append(pull["number"])
+    return numbers
+
+
+def _pr_for_run(repo: str, run: dict) -> int | None:
+    """The open pull request a finished run belongs to, from its head commit.
+
+    GitHub leaves `workflow_run.pull_requests` empty for a pull request
+    from a fork, and a run dispatched on a PR's branch (the preview checks
+    `ss-cloudflare-deployed.yml` starts) need not carry it either. The
+    commit's own pull requests are asked for first; a fork's head is not
+    a commit of this repo, so the branch is looked up by its owner too.
+    """
+    head_sha = run.get("head_sha")
+    if not head_sha:
+        return None
+    endpoints = [f"repos/{repo}/commits/{head_sha}/pulls"]
+    head_repo = run.get("head_repository")
+    owner = head_repo.get("owner") if isinstance(head_repo, dict) else None
+    login = owner.get("login") if isinstance(owner, dict) else None
+    branch = run.get("head_branch")
+    if login and branch:
+        head = urllib.parse.quote(f"{login}:{branch}", safe="")
+        endpoints.append(f"repos/{repo}/pulls?state=open&head={head}")
+    for endpoint in endpoints:
+        numbers = _open_pr_numbers(endpoint, str(head_sha))
+        if numbers:
+            return numbers[0]
+    return None
+
+
 def _summary_pr_context() -> tuple[str, int, str | None] | None:
     """(repo, pr, head_sha) for the summary, across event types.
 
     A `workflow_run` payload carries the PR list and head sha of the run
     that just finished; a `pull_request` payload carries them directly.
+    Where the list is empty the PR is found from the run's head commit.
     """
     repo = _repo_slug()
     if not repo:
@@ -307,6 +355,8 @@ def _summary_pr_context() -> tuple[str, int, str | None] | None:
             number = prs[0].get("number")
             if isinstance(number, int):
                 pr = number
+        if pr is None and _gh_available():
+            pr = _pr_for_run(repo, run)
     if pr is None:
         print(
             "ℹ️  No pull request associated with this event, so nothing to summarise",

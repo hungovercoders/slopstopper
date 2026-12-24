@@ -272,3 +272,13 @@ def _gate(tmp_path: Path, event: str, changed: str | None) -> str:
 )
 def test_the_course_runs_on_main_only_when_a_push_changed_what_a_lesson_runs(tmp_path, event, changed, expected):
     assert _gate(tmp_path, event, changed) == expected
+
+
+def test_the_summary_renders_after_a_check_dispatched_on_a_pr_branch():
+    """Preview checks finish with the event `workflow_dispatch`. A summary
+    that renders only for `pull_request` runs stayed on ⏳ for ever."""
+    text = (WORKFLOWS_DIR / "ss-pr-summary.yml").read_text(encoding="utf-8")
+    condition = text[text.index("\n    if: >"):text.index("\n    runs-on:")]
+    assert "github.event.workflow_run.event == 'pull_request'" in condition
+    assert "github.event.workflow_run.event == 'workflow_dispatch'" in condition
+    assert "github.event.workflow_run.head_branch != github.event.repository.default_branch" in condition
