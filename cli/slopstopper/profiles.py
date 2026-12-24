@@ -361,10 +361,12 @@ def _first_match(root: Path, patterns: tuple[str, ...]) -> str | None:
     """First path under `root` matching any glob, as a repo-relative string."""
     for pattern in patterns:
         for hit in root.glob(pattern):
-            parts = set(hit.parts)
-            if parts & {"node_modules", ".git", "dist", "build", ".ss", "coverage"}:
+            relative = hit.relative_to(root)
+            # The parts under the repo, not of the repo's own location: a
+            # repo checked out at …/build/site is not build output.
+            if set(relative.parts) & {"node_modules", ".git", "dist", "build", ".ss", "coverage"}:
                 continue
-            return str(hit.relative_to(root))
+            return str(relative)
     return None
 
 

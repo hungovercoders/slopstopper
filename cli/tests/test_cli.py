@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -522,16 +524,24 @@ def test_doctor_skips_tools_for_a_check_the_profile_drops(
     assert "profile: library" in out
 
 
-def test_doctor_fails_when_node_or_gh_missing(isolated_cwd, capsys, monkeypatch):
-    """node and gh are needed by the CLI itself (no disabled-bypass)."""
-    monkeypatch.setattr(cli.shutil, "which", lambda tool: None if tool == "node" else "/x")
+def test_doctor_fails_when_gh_is_missing(isolated_cwd, capsys, monkeypatch):
+    """gh is needed by the CLI itself (no disabled-bypass)."""
+    monkeypatch.setattr(cli.shutil, "which", lambda tool: None if tool == "gh" else "/x")
     monkeypatch.setattr(cli, "_probe_tool", lambda _: (True, ""))
     _no_github(monkeypatch)
     rc = cli.main(["doctor"])
     assert rc == 1
     out = capsys.readouterr().out
-    assert "node" in out
+    assert "gh" in out
     assert "the CLI itself" in out
+
+
+def test_doctor_names_the_checks_that_need_node(isolated_cwd, capsys, monkeypatch):
+    monkeypatch.setattr(cli.shutil, "which", lambda tool: None if tool == "node" else "/x")
+    monkeypatch.setattr(cli, "_probe_tool", lambda _: (True, ""))
+    _no_github(monkeypatch)
+    assert cli.main(["doctor"]) == 1
+    assert "reliability:smoke" in capsys.readouterr().out
 
 
 def test_doctor_fails_when_a_tool_resolves_but_does_not_run(isolated_cwd, capsys, monkeypatch):
@@ -955,3 +965,56 @@ def test_config_get_json_unset_is_null_or_the_default(monkeypatch, capsys):
     # An explicit empty fallback is a supplied default, not an omitted one.
     assert cli.main(["config", "get", "urls.production", "", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == ""
+
+
+# ── papercuts: doctor's tool set, run --json, env flags ──────────
+
+
+def _doctor_with_missing(monkeypatch, missing: set[str]):
+    monkeypatch.setattr(cli.shutil, "which", lambda tool: None if tool in missing else "/usr/bin/stub")
+    monkeypatch.setattr(cli, "_probe_tool", lambda _: (True, "stub 1.0"))
+    monkeypatch.setattr(cli.workflow_state, "disabled_ss_workflows", lambda: None)
+
+
+def test_doctor_does_not_require_node_when_no_installed_check_uses_it(isolated_cwd, capsys, monkeypatch, write_config):
+    """A `library` repo carries no browser check, so node missing is not a fault."""
+    write_config("profile: library\n")
+    _doctor_with_missing(monkeypatch, {"node"})
+    assert cli.main(["doctor"]) == 0
+    assert "node" in capsys.readouterr().out
+
+
+def test_doctor_requires_node_when_a_browser_check_is_installed(isolated_cwd, capsys, monkeypatch):
+    _doctor_with_missing(monkeypatch, {"node"})
+    assert cli.main(["doctor"]) == 1
+
+
+def test_doctor_requires_task_where_the_shims_are_installed(isolated_cwd, capsys, monkeypatch):
+    """"All required tools available" used to print with `task` missing,
+    though the hook and the workflows call `task ss:*`."""
+    _doctor_with_missing(monkeypatch, {"task"})
+    assert cli.main(["doctor"]) == 0, "no shims here, so task is not needed"
+    Path("Taskfile.ss.yml").write_text("version: '3'\n")
+    assert cli.main(["doctor"]) == 1
+    assert "task" in capsys.readouterr().out
+
+
+def test_run_json_prints_its_object_when_the_check_rejects_a_flag(isolated_cwd, capsys):
+    """The check's own parser raised SystemExit past `run`, so --json
+    printed nothing for a tool to read."""
+    rc = cli.main(["run", "--json", "reliability:seo", "--", "--bogus"])
+    assert rc == 2
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["exit_code"] == 2
+
+
+@pytest.mark.parametrize("value,on", [("1", True), ("true", True), ("yes", True), ("0", False), ("false", False), ("", False), ("off", False)])
+def test_an_env_flag_set_to_zero_or_false_is_off(monkeypatch, value, on):
+    monkeypatch.setenv("SLOPSTOPPER_NO_HOOKS", value)
+    assert cli._env_flag("SLOPSTOPPER_NO_HOOKS") is on
+
+
+def test_config_get_prints_a_section_as_json_not_a_python_repr(isolated_cwd, capsys, write_config):
+    write_config("pages:\n  smoke: /\n  e2e: /docs\n")
+    assert cli.main(["config", "get", "pages"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"smoke": "/", "e2e": "/docs"}

@@ -471,6 +471,15 @@ def rewrite_without_task(target: Path) -> None:
     output.success(f"Post-processed {transformed} workflow(s) for --no-task mode (invocations rewritten to slopstopper-cli)")
 
 
+def installed_without_task(target: Path) -> bool:
+    """Whether the workflows already here call the CLI directly, which is
+    what an earlier `--no-task` install leaves."""
+    return any(
+        re.search(r"^\s*run: slopstopper run ", _read(path), re.M)
+        for path in sorted((target / suite.WORKFLOWS_DIR).glob("ss-*.yml"))
+    )
+
+
 def sweep_disabled(target: Path, disabled: set[str]) -> None:
     """Remove disabled workflows the install loop did not cover: one from an
     older release, or one the adopter added and then listed."""
@@ -502,7 +511,15 @@ def install_package_json(root: Path, target: Path) -> None:
     except ValueError:
         output.warn("package.json: not valid JSON, so slopstopper's devDependencies were not added")
         return
-    existing = manifest.setdefault("devDependencies", {})
+    if not isinstance(manifest, dict):
+        output.warn("package.json: not a JSON object, so slopstopper's devDependencies were not added")
+        return
+    if manifest.get("devDependencies") is None:
+        manifest["devDependencies"] = {}
+    existing = manifest["devDependencies"]
+    if not isinstance(existing, dict):
+        output.warn("package.json: devDependencies is not an object, so slopstopper's were not added")
+        return
     added = [k for k in dev if k not in existing]
     conflicts = [f"{k}: existing={existing[k]} template={v}" for k, v in dev.items() if k in existing and existing[k] != v]
     if added:
@@ -1093,6 +1110,7 @@ def warn_if_not_repo_root(target: Path) -> None:
 def _install_steps(root: Path, target: Path, opts: Options) -> None:
     state = State()
     warn_if_not_repo_root(target)
+    without_task_before = installed_without_task(target)
     install_taskfiles(root, target)
     seed_config(root, target)
     if opts.profile:
@@ -1107,6 +1125,9 @@ def _install_steps(root: Path, target: Path, opts: Options) -> None:
         output.info("  see 'slopstopper profile show'; list one under workflows.enabled in .slopstopper.yml to keep it")
     if not opts.use_task:
         rewrite_without_task(target)
+    elif without_task_before:
+        output.warn("The workflows here called slopstopper-cli directly (--no-task); this run wrote them back to `task ss:*`.")
+        output.info("  Re-run with --no-task to keep that.")
     install_package_json(root, target)
     seed_templates(root, target)
     refresh_gitignore_block(root, target)

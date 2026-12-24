@@ -92,16 +92,33 @@ def detect_owner_repo() -> tuple[str | None, str | None]:
         )
     except (subprocess.SubprocessError, FileNotFoundError):
         return None, None
-    url = result.stdout.strip()
-    # SSH: git@github.com:owner/repo.git
-    m = re.match(r"^git@github\.com:([^/]+)/(.+?)(?:\.git)?$", url)
+    return parse_github_remote(result.stdout.strip())
+
+
+def parse_github_remote(url: str) -> tuple[str | None, str | None]:
+    """OWNER/REPO from a github.com remote in any form git accepts."""
+    # scp-like SSH: git@github.com:owner/repo[.git]
+    m = re.match(r"^[^@/]+@github\.com:([^/]+)/(.+?)(?:\.git)?/?$", url)
     if m:
         return m.group(1), m.group(2)
-    # HTTPS: https://github.com/owner/repo[.git][/]
-    m = re.match(r"^https?://github\.com/([^/]+)/(.+?)(?:\.git)?/?$", url)
+    # URL forms, with optional credentials and port:
+    # https://github.com/…, https://token@github.com/…, ssh://git@github.com[:22]/…
+    m = re.match(r"^(?:https?|ssh|git)://(?:[^@/]+@)?github\.com(?::\d+)?/([^/]+)/(.+?)(?:\.git)?/?$", url)
     if m:
         return m.group(1), m.group(2)
     return None, None
+
+
+def default_branch() -> str:
+    """The branch the badges report on: the remote's default, else `main`."""
+    try:
+        result = subprocess.run(
+            ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+            check=True, capture_output=True, text=True,
+        )
+    except (subprocess.SubprocessError, FileNotFoundError):
+        return "main"
+    return result.stdout.strip().removeprefix("origin/") or "main"
 
 
 # Workflows with no status worth badging. ss-pr-summary.yml only ever runs
@@ -135,11 +152,11 @@ def group_workflow(filename: str) -> tuple[str, str]:
     return "operational", label
 
 
-def _badge_line(owner: str, repo: str, display: str, workflow: str) -> str:
+def _badge_line(owner: str, repo: str, display: str, workflow: str, branch: str = "main") -> str:
     return (
         f"[![{display}]"
         f"(https://github.com/{owner}/{repo}/actions/workflows/{workflow}/"
-        f"badge.svg?branch=main)]"
+        f"badge.svg?branch={branch})]"
         f"(https://github.com/{owner}/{repo}/actions/workflows/{workflow})"
     )
 
@@ -178,13 +195,14 @@ def _render_block(
     lines: list[str] = ["## Pipeline status", ""]
     if not no_advert:
         lines += [ADVERT_BADGE, ""]
+    branch = default_branch()
     for group in GROUP_ORDER:
         entries = grouped.get(group) or []
         if not entries:
             continue
         lines.append(GROUP_HEADERS[group])
         for display, wf in entries:
-            lines.append(_badge_line(owner, repo, display, wf))
+            lines.append(_badge_line(owner, repo, display, wf, branch))
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

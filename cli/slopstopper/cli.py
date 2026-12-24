@@ -118,7 +118,9 @@ Commands:
   serve      Run the bundled static server
   checks     List available checks
   doctor     Verify install + required tools
+  badges     Print a README status-badges block for the installed workflows
   profile    Inspect the repo's project-shape profile (ui / api / library)
+  cloudflare Helpers for repos deployed by Cloudflare Workers Builds
   demo       Write a small demo repo that some checks fail on, to try the suite
   install    Write the suite into a repo: workflows, shims, seeds, hook, skills
 
@@ -745,11 +747,17 @@ def _add_install(sub) -> None:
         "--profile", default=os.environ.get("SLOPSTOPPER_PROFILE") or None, metavar="NAME",
         help=f"write this profile into .slopstopper.yml and install its check set ({' | '.join(profiles.names())})",
     )
-    p.add_argument("--no-task", action="store_true", default=bool(os.environ.get("SLOPSTOPPER_NO_TASK")), help="workflows call slopstopper-cli directly instead of task ss:*")
-    p.add_argument("--no-skills", action="store_true", default=bool(os.environ.get("SLOPSTOPPER_NO_SKILLS")), help="skip the Claude Code skills")
-    p.add_argument("--no-hooks", action="store_true", default=bool(os.environ.get("SLOPSTOPPER_NO_HOOKS")), help="skip the pre-push hygiene hook")
-    p.add_argument("--no-topic", action="store_true", default=bool(os.environ.get("SLOPSTOPPER_NO_TOPIC")), help="don't add the `slopstopper` repo topic via gh")
+    p.add_argument("--no-task", action="store_true", default=_env_flag("SLOPSTOPPER_NO_TASK"), help="workflows call slopstopper-cli directly instead of task ss:*")
+    p.add_argument("--no-skills", action="store_true", default=_env_flag("SLOPSTOPPER_NO_SKILLS"), help="skip the Claude Code skills")
+    p.add_argument("--no-hooks", action="store_true", default=_env_flag("SLOPSTOPPER_NO_HOOKS"), help="skip the pre-push hygiene hook")
+    p.add_argument("--no-topic", action="store_true", default=_env_flag("SLOPSTOPPER_NO_TOPIC"), help="don't add the `slopstopper` repo topic via gh")
     p.add_argument("--only", choices=["skills"], default=None, help="write only this part of the suite (skills: the two Claude Code skills) and touch nothing else")
+
+
+def _env_flag(name: str) -> bool:
+    """Whether an on/off environment variable is on. `NAME=0` and
+    `NAME=false` are off, as anyone setting them means."""
+    return os.environ.get(name, "").strip().lower() not in ("", "0", "false", "no", "off")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -824,6 +832,13 @@ def _stdout_to_stderr():
 def _run_check(check_name: str, check_args: list[str]) -> int:
     try:
         return REGISTRY[check_name](check_args)
+    except SystemExit as stop:
+        # A check's own argument parser exits on a bad flag (2) or on
+        # --help (0). Returned rather than raised, so `run --json` still
+        # prints its object.
+        if stop.code is None:
+            return 0
+        return stop.code if isinstance(stop.code, int) else EXIT_CANNOT_RUN
     except Exception:  # noqa: BLE001
         # Any crash means "could not run". Python's default for an uncaught
         # exception is exit 1, which the contract (and every workflow gate)
@@ -937,6 +952,9 @@ def _dispatch_config_get(key: str, default: str | None, as_json: bool = False) -
         print("")
     elif isinstance(value, list):
         print(",".join(str(v) for v in value))
+    elif isinstance(value, dict):
+        # A section, not a value: JSON, never a Python repr.
+        print(_json.dumps(value))
     else:
         print(value)
     return 0
@@ -1007,7 +1025,7 @@ def _dispatch_templates(action: str, name: str | None) -> int:
         return 0
     if action == "path":
         try:
-            print(templates.template_path(name))  # type: ignore[arg-type]
+            print(Path(templates.template_path(name)).resolve())  # type: ignore[arg-type]
         except KeyError:
             print(f"❌ unknown template: {name}", file=sys.stderr)
             print(
@@ -1147,8 +1165,14 @@ def _dispatch_checks_list(category: str | None, as_json: bool) -> int:
 # is now a runtime dependency of slopstopper-cli (see pyproject.toml),
 # so it's always in the venv that `python -m lizard` resolves against.
 # Doctor no longer needs to check for it.
-_DOCTOR_TOOLS: list[tuple[str, str | None, str]] = [
-    ("node", None, "Install Node.js (https://nodejs.org/), which Playwright, Lighthouse and the server need"),
+# The checks that drive a browser or the bundled server, and so need node.
+_NODE_CHECKS = (
+    "reliability:smoke", "reliability:e2e", "reliability:accessibility",
+    "reliability:cwv", "reliability:broken-links",
+)
+
+_DOCTOR_TOOLS: list[tuple[str, str | tuple[str, ...] | None, str]] = [
+    ("node", _NODE_CHECKS, "Install Node.js (https://nodejs.org/), which Playwright, Lighthouse and the server need"),
     ("gh", None, "Install GitHub CLI (https://cli.github.com/), which `slopstopper emit` needs"),
     ("semgrep", "security:sast", "pip install --user semgrep  or  brew install semgrep"),
     ("gitleaks", "security:secrets", "brew install gitleaks  or  apt-get install gitleaks"),
@@ -1193,12 +1217,26 @@ def _check_is_disabled(check_name: str, disabled: set[str]) -> bool:
     return profiles.check_is_disabled(check_name, disabled)
 
 
+_TASK_TOOL = ("task", None, "Install Task (https://taskfile.dev/installation/), or run `mise install` where mise.toml pins it")
+
+
+def _doctor_tools_for_repo() -> list[tuple[str, str | tuple[str, ...] | None, str]]:
+    """The tools to probe here. `task` is one of them where the repo has the
+    `task ss:*` shims, which the hook and (by default) the workflows call."""
+    tools = list(_DOCTOR_TOOLS)
+    if Path("Taskfile.ss.yml").is_file():
+        tools.insert(2, _TASK_TOOL)
+    return tools
+
+
 def _doctor_tool_rows(disabled: set[str]) -> list[dict]:
     """One row per external tool: `status` is ok, missing, broken (on PATH
-    but `--version` fails) or skipped (unusable, but only a check this
-    repo doesn't carry needs it)."""
+    but `--version` fails) or skipped (unusable, but only checks this
+    repo doesn't carry need it)."""
     rows = []
-    for tool, needed_by, hint in _DOCTOR_TOOLS:
+    for tool, needs, hint in _doctor_tools_for_repo():
+        checks = (needs,) if isinstance(needs, str) else tuple(needs or ())
+        needed_by = ", ".join(checks) or None
         path = shutil.which(tool)
         row = {
             "tool": tool,
@@ -1220,7 +1258,7 @@ def _doctor_tool_rows(disabled: set[str]) -> list[dict]:
         else:
             row["problem"] = "not installed"
             row["status"] = "missing"
-        if needed_by and _check_is_disabled(needed_by, disabled):
+        if checks and all(_check_is_disabled(check, disabled) for check in checks):
             row["status"] = "skipped"
         rows.append(row)
     return rows
@@ -1239,7 +1277,7 @@ def _doctor_tools(rows: list[dict]) -> int:
         if status == "skipped":
             output.info(
                 f"{tool:<10} {problem}, but only {needed_by} needs it and this "
-                f"repo doesn't carry that check (profile: {profiles.active_name()} / "
+                f"repo doesn't carry that (profile: {profiles.active_name()} / "
                 f"workflows.disabled), so skipping"
             )
             continue

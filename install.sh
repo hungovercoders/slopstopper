@@ -53,6 +53,11 @@ while [ "$#" -gt 0 ]; do
       PASSTHROUGH+=("$1")
       shift
       ;;
+    --only)
+      [ -n "${2:-}" ] || { echo "  ❌ --only requires a part (e.g. --only skills)" >&2; exit 1; }
+      PASSTHROUGH+=("$1" "$2")
+      shift 2
+      ;;
     --upgrade-cli)
       UPGRADE_CLI=true
       shift
@@ -105,6 +110,11 @@ flags above that are not about the pin go straight through to it;
 refreshes and leaves alone.
 USAGE
       exit 0
+      ;;
+    --*)
+      # Any other flag is the CLI's to accept or reject, never a target.
+      PASSTHROUGH+=("$1")
+      shift
       ;;
     *)
       POSITIONAL+=("$1")

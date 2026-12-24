@@ -1014,3 +1014,47 @@ def test_installing_into_a_subdirectory_leaves_the_repos_hooks_alone(tmp_path):
     out = result.stdout + result.stderr
     assert "subdirectory of its git repository" in out
     assert "will not run in CI" in out
+
+
+# ── papercuts: a package.json with a null section, the profile hint, --no-task ──
+
+
+@pytest.mark.parametrize("manifest", ['{"name": "x", "devDependencies": null}', '{"name": "x", "devDependencies": []}', "[]"])
+def test_an_odd_package_json_does_not_stop_the_install_half_way(tmp_path, manifest):
+    """A null or non-object devDependencies raised after the workflows were
+    written and before the seeds, .gitignore, hook and skills."""
+    target = _make_minimal_target(tmp_path)
+    (target / "package.json").write_text(manifest)
+    result = _run_install(target, args=["--no-hooks", "--no-skills"])
+    assert result.returncode == 0, result.stderr
+    assert "Installation complete" in result.stdout
+    assert ".ss/" in (target / ".gitignore").read_text()
+
+
+def test_a_null_dev_dependencies_section_takes_the_suites(tmp_path):
+    target = _make_minimal_target(tmp_path)
+    (target / "package.json").write_text('{"name": "x", "devDependencies": null}')
+    assert _run_install(target, args=["--no-hooks", "--no-skills"]).returncode == 0
+    assert "@playwright/test" in (target / "package.json").read_text()
+
+
+def test_the_repos_own_location_does_not_count_as_build_output(tmp_path):
+    """A repo checked out under …/build/ had every file skipped as build
+    output, so the banner suggested the wrong profile."""
+    from slopstopper import profiles
+    root = tmp_path / "build" / "site"
+    (root / "src").mkdir(parents=True)
+    (root / "src/index.html").write_text("<html></html>")
+    (root / "dist").mkdir()
+    (root / "dist/index.html").write_text("<html></html>")
+    assert profiles._first_match(root, ("**/index.html",)) == "src/index.html"
+
+
+def test_a_plain_re_run_over_a_no_task_install_says_it_rewrote_the_workflows(tmp_path):
+    target = _make_minimal_target(tmp_path)
+    assert _run_install(target, args=["--no-task", "--no-hooks", "--no-skills"]).returncode == 0
+    again = _run_install(target, args=["--no-task", "--no-hooks", "--no-skills"])
+    assert "wrote them back" not in again.stdout + again.stderr
+    plain = _run_install(target, args=["--no-hooks", "--no-skills"])
+    assert plain.returncode == 0
+    assert "wrote them back to `task ss:*`" in plain.stdout + plain.stderr
