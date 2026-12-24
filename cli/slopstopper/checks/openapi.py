@@ -67,11 +67,13 @@ See .slopstopper.yml.example for the canonical schema.
 Exit codes:
   0: spec and API agree, or nothing configured / the spec is YAML
       (graceful skip)
-  1: drift detected, or the committed spec is not valid JSON / not an
+  1: drift detected (one documented path that did not answer while
+      others did counts), or the committed spec is not valid JSON / not an
       OpenAPI document (a verdict about the repo)
   2: the check could not run because the spec could not be loaded (file
-      missing, URL unreachable, refused or unsafe) or the target URL has
-      an unsafe scheme. DAST exits the same way for the same config
+      missing, URL unreachable, refused or unsafe), the target URL has an
+      unsafe scheme, or nothing answered on any probed path (a preview
+      that is not up yet). DAST exits the same way for the same config
 """
 
 from __future__ import annotations
@@ -116,7 +118,7 @@ _LABEL = "OpenAPI check"
 def _fetch(url: str, method: str = "GET") -> tuple[int, str]:
     """Request the URL. Returns (status, body). A 4xx/5xx is data, not an error."""
     try:
-        with _http.open_url(url, USER_AGENT, method=method, label=_LABEL) as resp:
+        with _http.open_url(url, USER_AGENT, method=method, label=_LABEL) as resp, _http.transport_errors():
             return resp.status, resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", errors="replace") if e.fp else ""
@@ -333,7 +335,17 @@ def _audit_reachability(
     prefix, source = _probe_prefix(url, document, opts.get("base_path", ""))
     if prefix:
         notes.append(f"documented paths were probed under `{prefix}`, from {source}")
-    probes = _probe_paths(url, [(p, m) for p, m in methods if m], issues, prefix)
+    landed: list[str] = []
+    probes = _probe_paths(url, [(p, m) for p, m in methods if m], landed, prefix)
+    if probes and all(probe["status"] is None for probe in probes):
+        # Nothing answered at all: that says the API is not up at this URL,
+        # not that every documented route is gone.
+        notes.append(
+            f"nothing answered at {url} on any of the {len(probes)} documented path(s) probed, "
+            "so reachability was not judged"
+        )
+    else:
+        issues.extend(landed)
     if not_probed:
         notes.append(
             f"{len(not_probed)} path(s) declare neither `get` nor `head` and were not probed "
@@ -375,9 +387,10 @@ def _audit(url: str | None, document: dict, opts: dict) -> dict:
             "tell those apart"
         )
 
+    unreachable = bool(probes) and all(probe["status"] is None for probe in probes)
     return {
         "url": url,
-        "status": "fail" if issues else "pass",
+        "status": "fail" if issues else "unreachable" if unreachable else "pass",
         "operation_count": len(committed),
         "drift": drift,
         "probes": probes,
@@ -414,7 +427,8 @@ def _build_markdown_report(result: dict) -> str:
         lines.extend(_render_skip(result["skip_reason"], result.get("skip_guidance", [])))
         return "\n".join(lines) + "\n"
 
-    lines.append(f"**Overall:** {'✅ PASS' if result['status'] == 'pass' else '❌ FAIL'}")
+    overall = {"pass": "✅ PASS", "unreachable": "⚠️ DID NOT RUN"}.get(result["status"], "❌ FAIL")
+    lines.append(f"**Overall:** {overall}")
     lines.append("")
     lines.append(f"**Operations declared:** {result['operation_count']}")
     lines.append("")
@@ -452,7 +466,7 @@ def _write_reports(result: dict) -> None:
 
 
 def _print_result(result: dict) -> None:
-    icon = "✅" if result["status"] == "pass" else "❌"
+    icon = {"pass": "✅", "unreachable": "⚠️"}.get(result["status"], "❌")
     output._emit(f"  {icon} {result['operation_count']} operation(s) declared")
     for issue in result["issues"]:
         output._emit(f"      - {issue}")
@@ -563,5 +577,8 @@ def run(args: list[str] | None = None) -> int:
     if result["status"] == "pass":
         output.success("The spec matches the API it documents.")
         return 0
+    if result["status"] == "unreachable":
+        output.error(f"Nothing answered at {url}, so the spec could not be compared with the API. The check could not run.")
+        return 2
     output.error("Drift detected. See .ss/reports/openapi/openapi-report.md for full details.")
     return 1

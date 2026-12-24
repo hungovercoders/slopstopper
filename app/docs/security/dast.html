@@ -76,6 +76,7 @@
 slopstopper serve &amp;
 # Run DAST scan against it
 task ss:security:dast -- http://localhost:8080</code></pre></div>
+<p>A localhost target counts as up when something is listening on its port, whatever its <code>/</code> answers, so an API with no root route scans. ZAP runs in a container, so the target is rewritten to the Docker host address with its path kept; a localhost <code>api.openapi.spec</code> URL is rewritten the same way.</p>
 <h3 id="what-you-get-automatically">What You Get Automatically</h3>
 <ul>
   <li>✅ PR comments with DAST findings report</li>

@@ -254,8 +254,8 @@ api:
     ignore_paths: []      # globs excluded from probing and comparison
 ```
 
-With `api.openapi.spec` unset the check exits 0 with a note, because an
-unconfigured check is not a failing check.
+With `api.openapi.spec` unset the check exits 0 with a note. When no probed
+path answers at all it exits 2 (`DID NOT RUN`): an API that is not up is not drift.
 
 ```bash
 task ss:hygiene:openapi -- https://api.example.com

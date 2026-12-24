@@ -578,3 +578,87 @@ def test_run_without_a_spec_stays_on_baseline(monkeypatch, isolated_cwd, write_c
     monkeypatch.setattr(dast, "_run_zap", fake_zap)
     assert dast.run(["--target", "https://example.com"]) == 0
     assert seen["spec"] is None
+
+
+# ── localhost: what counts as listening, and what ZAP is pointed at ──
+
+
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ("http://localhost", True),
+        ("http://LOCALHOST:8080/api", True),
+        ("http://127.0.0.1:3000/health", True),
+        ("http://[::1]:3000", True),
+        ("http://app.localhost:8080", True),
+        ("https://example.com/localhost", False),
+        ("https://notlocalhost.example.com", False),
+        ("https://example.com/?next=http://127.0.0.1", False),
+    ],
+)
+def test_localhost_is_read_from_the_hostname(target, expected):
+    assert dast._target_is_localhost(target) is expected
+
+
+def test_an_api_whose_root_is_a_404_is_listening():
+    """`curl -sf` on the root failed for any 4xx, so a JSON API with no `/`
+    route got "Nothing listening on localhost" while it was listening."""
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_port
+    try:
+        assert dast._localhost_responding(f"http://127.0.0.1:{port}") is True
+        assert dast._localhost_responding(f"http://127.0.0.1:{port}/api/v1/health") is True
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert dast._localhost_responding(f"http://127.0.0.1:{port}") is False
+
+
+def test_the_docker_rewrite_keeps_the_path_and_query(monkeypatch):
+    monkeypatch.setattr(dast.platform, "system", lambda: "Linux")
+    assert dast._docker_host_target("http://localhost:18765/api/v1/health") == "http://172.17.0.1:18765/api/v1/health"
+    assert dast._docker_host_target("http://localhost:8080/search?q=1") == "http://172.17.0.1:8080/search?q=1"
+    assert dast._docker_host_target("http://localhost:8080/") == "http://172.17.0.1:8080"
+
+
+def test_a_localhost_spec_url_is_rewritten_for_the_container(monkeypatch, isolated_cwd, write_config):
+    """ZAP fetches the spec from inside its container, where localhost is
+    the container: the spec URL was passed through as written."""
+    write_config("api:\n  openapi:\n    spec: http://localhost:8099/openapi.json\n")
+    seen: dict = {}
+
+    def fake_zap(target, **kwargs):
+        seen.update(target=target, **kwargs)
+        dast.REPORT_DIR.mkdir(parents=True, exist_ok=True)
+        dast.REPORT_JSON.write_text(json.dumps({"site": []}))
+        return 0, []
+
+    monkeypatch.setattr(dast, "_docker_available", lambda: True)
+    monkeypatch.setattr(dast, "_localhost_responding", lambda url="http://localhost:8080": True)
+    monkeypatch.setattr(dast.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(dast, "_run_zap", fake_zap)
+    assert dast.run(["--target", "http://localhost:8099/api/v1"]) == 0
+    assert seen["spec"] == "http://172.17.0.1:8099/openapi.json"
+    assert seen["target"] == "http://172.17.0.1:8099/api/v1"
+
+
+def test_the_port_is_read_from_any_host_form(monkeypatch):
+    monkeypatch.setattr(dast.platform, "system", lambda: "Linux")
+    assert dast._target_port("http://[::1]:3000/x") == "3000"
+    assert dast._with_port("http://[::1]/x") == "http://[::1]:8080/x"
+    assert dast._with_port("http://localhost/api?q=1") == "http://localhost:8080/api?q=1"
+    assert dast._with_port("http://localhost:3000") == "http://localhost:3000"
+    assert dast._docker_host_target("http://[::1]:3000/x") == "http://172.17.0.1:3000/x"

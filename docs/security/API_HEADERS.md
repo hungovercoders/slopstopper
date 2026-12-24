@@ -48,6 +48,8 @@ API_HEADERS_TEST_URL=https://api.example.com task ss:security:api-headers
 
 Report: `.ss/reports/api-headers/api-headers-report.{md,json}`. Also part of the `task ss:security:scan` aggregate.
 
+When no probed path answers at all, the check exits 2 and the report reads `DID NOT RUN`: an API that is not up yet is not a failed header contract. One endpoint that does not answer while others do is a failure, and is named.
+
 **Caveat:** this probes a *live* origin. The CORS and HSTS headers usually come from your edge or proxy, which a local process often doesn't reproduce, so a clean local run is weaker evidence than a clean run against a deployed environment.
 
 Env vars: `API_HEADERS_TEST_URL` (base URL), `API_HEADERS_PATHS` (comma-separated paths).

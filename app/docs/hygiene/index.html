@@ -199,7 +199,7 @@ api:
     served_spec:          # URL the live API publishes its spec at
     probe_paths: true     # probe parameterless documented paths
     ignore_paths: []      # globs excluded from probing and comparison</code></pre></div>
-<p>With <code>api.openapi.spec</code> unset the check exits 0 with a note, because an unconfigured check is not a failing check.</p>
+<p>With <code>api.openapi.spec</code> unset the check exits 0 with a note. When no probed path answers at all it exits 2 (<code>DID NOT RUN</code>): an API that is not up is not drift.</p>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>task ss:hygiene:openapi -- https://api.example.com</code></pre></div>
 <p>Report: <code>.ss/reports/openapi/openapi-report.{md,json}</code>. Workflow: <code>ss-hygiene-openapi-check.yml</code>, resolving <code>urls.preview</code> on pull requests and <code>urls.production</code> on main, schedules, deployments and the Cloudflare dispatch like the API workflows. With no URL the committed-vs-served comparison still runs (it needs only <code>served_spec</code>); just the probes are skipped.</p>
 <h2 id="quick-reference">Quick Reference</h2>

@@ -106,6 +106,7 @@ task ss:security:api-headers -- https://api.example.com \
 
 API_HEADERS_TEST_URL=https://api.example.com task ss:security:api-headers</code></pre></div>
 <p>Report: <code>.ss/reports/api-headers/api-headers-report.{md,json}</code>. Also part of the <code>task ss:security:scan</code> aggregate.</p>
+<p>When no probed path answers at all, the check exits 2 and the report reads <code>DID NOT RUN</code>: an API that is not up yet is not a failed header contract. One endpoint that does not answer while others do is a failure, and is named.</p>
 <p><strong>Caveat:</strong> this probes a <em>live</em> origin. The CORS and HSTS headers usually come from your edge or proxy, which a local process often doesn't reproduce, so a clean local run is weaker evidence than a clean run against a deployed environment.</p>
 <p>Env vars: <code>API_HEADERS_TEST_URL</code> (base URL), <code>API_HEADERS_PATHS</code> (comma-separated paths).</p>
         </article>
