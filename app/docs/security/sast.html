@@ -137,6 +137,12 @@
 <h2 id="key-configuration-points">Key Configuration Points</h2>
 <h3 id="rule-set">Rule set</h3>
 <p>The check runs Semgrep with <code>--config=auto</code> (Semgrep picks rules from the languages it detects). The flag is set in <code>cli/slopstopper/checks/sast.py</code>, not in a task or workflow, and there is no <code>.slopstopper.yml</code> knob for it today. Tune individual rules with the inline <code>nosemgrep</code> suppressions above, or open an issue if you need a project-wide ruleset such as <code>p/owasp-top-ten</code>.</p>
+<h3 id="licences">Licences</h3>
+<p>Two licences are in play, and slopstopper redistributes neither the engine nor the rules.</p>
+<ul>
+  <li><strong>The engine</strong> (Semgrep Community Edition) is LGPL-2.1. The check runs it as a separate program, so that licence reaches neither your code nor the CLI</li>
+  <li><strong>The rules</strong> that <code>--config=auto</code> downloads from the Semgrep Registry are under the <a href="https://semgrep.dev/legal/rules-license" rel="noopener noreferrer">Semgrep Rules License v1.0</a>, Semgrep's own licence and not an open-source one. Each run fetches them from Semgrep to the machine that scans. Read its terms if you do more than scan your own code, for example redistributing the rules or running scans for other people as a service</li>
+</ul>
 <h3 id="failure-threshold">Failure threshold</h3>
 <p>Semgrep reports findings at ERROR, WARNING and INFO severity. By default only ERROR fails the check; the rest are reported. <code>security.sast.fail_on</code> in <code>.slopstopper.yml</code> moves the line. Set it to <code>warning</code> and warnings block too; set it to <code>none</code> and the check reports without ever failing. The check's exit code is the verdict; the workflow no longer re-counts findings in a separate step.</p>
 <div class="codeblock codeblock--yaml" tabindex="0"><pre><code>security:

@@ -12,7 +12,9 @@ same licensing-boundary pattern as complexity (lizard) and secrets
 (gitleaks). The boundary matters MORE here: Semgrep OSS is LGPL-2.1,
 not MIT/Apache. `import semgrep` would drag LGPL contagion into the
 slopstopper-cli MIT contract. Subprocess invocation keeps it on the
-adopter's side.
+adopter's side. The rules are a separate matter: `--config=auto` has
+Semgrep download them from its registry at run time, under the Semgrep
+Rules License v1.0, so none are bundled here (docs/security/SAST.md).
 
 The verdict lives here, not in the workflow. Semgrep reports findings
 at ERROR, WARNING and INFO severity (newer registry rules also use
