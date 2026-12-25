@@ -120,6 +120,20 @@ for its jump row; the header rules in `app/shared.css` are scoped to
 `header nav` so it styles itself, and the distinct labels keep the two
 landmarks unique for the accessibility audit.
 
+### Markdown twins
+
+Every page has a markdown twin beside it at its own URL plus `.md`
+(`app/features.html.md`; `/index.html.md` for `/`) and names it in its
+head with `<link rel="alternate" type="text/markdown">`, so an AI agent
+can read the page without its chrome. `scripts/sitemarkdown.py`
+(`task contributing:site:markdown`) writes each twin from the page's
+`<main>`: one converter for the hand-written and the generated pages,
+with links made absolute and decoration (inline SVG, buttons, anything
+`aria-hidden`) dropped. The twins are committed and never edited by
+hand; `cli/tests/test_site_markdown.py` fails while one is stale, and
+`ss:reliability:agent-markdown` audits them with `require: true`
+([AGENT_MARKDOWN.md](../reliability/AGENT_MARKDOWN.md)).
+
 ## File Map
 
 ```
@@ -134,6 +148,7 @@ app/docs/**/*.html  ← Doc pages, generated (task contributing:docs:site)
 app/assets/docs/diagrams/
                     ← The docs' Mermaid diagrams as SVG, one per theme, plus
                        the .mmd source of each (task contributing:docs:diagrams)
+app/**/*.html.md    ← Each page's markdown twin, generated (task contributing:site:markdown)
 app/feedback.html   ← Feedback page        app/feedback.css   ← Feedback styles
 app/privacy.html   ← Privacy page         app/privacy.css    ← Privacy styles
 app/shared.css      ← Brand tokens, header/nav/footer, cards, code blocks

@@ -72,7 +72,7 @@ Generated reports are written to:
 Pick one route and set `require` once every page answers.
 
 - **Behind Cloudflare:** turn on Markdown for Agents for the zone. Nothing changes in the repo, and the local build still has no markdown, so use `require: deployed`. Ask a deployed page yourself with `curl -sI -H 'Accept: text/markdown' https://your-site.example.com/`
-- **A static site generator:** emit the markdown source beside each page (`/guide.md` next to `/guide.html`). Most generators have a setting or plugin for it. The check finds twins without a `<link>`; add the `<link>` when the file lives somewhere else
+- **A static site generator:** emit the markdown source beside each page (`/guide.md` next to `/guide.html`). Most generators have a setting or plugin for it. The check finds twins without a `<link>`; add the `<link>` when the file lives somewhere else, or so an agent that does not guess finds it. This works on any host and on a pull request's local build, so `require: true` holds everywhere. slopstopper.dev does it with [`scripts/sitemarkdown.py`](../../scripts/sitemarkdown.py)
 - **A server-rendered app:** answer `Accept: text/markdown` on the page's own route with `Content-Type: text/markdown` and `Vary: Accept`
 
 ## Troubleshooting

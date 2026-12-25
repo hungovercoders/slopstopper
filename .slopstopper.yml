@@ -44,6 +44,14 @@ pages:
 smoke:
   og_image_path: /og-image.png
 
+reliability:
+  # Every page has a markdown twin beside it (app/<page>.html.md, written
+  # by `task contributing:site:markdown`) and names it in its head. The
+  # twins are static files, so the local build a pull request audits has
+  # them too, and a page without one fails everywhere.
+  agent_markdown:
+    require: true
+
 # The docs-size defaults (150 KB total / 25 files) were set when the suite
 # had noticeably fewer checks. Every check legitimately costs a section in
 # its category README, so this repo, which documents all 25, sits above

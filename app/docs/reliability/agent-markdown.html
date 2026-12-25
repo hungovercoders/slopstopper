@@ -11,6 +11,7 @@
     <meta name="author" content="SlopStopper">
     <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity: <link rel="canonical"> declares URL identity for SEO; it loads no subresource so SRI is structurally inapplicable -->
     <link rel="canonical" href="https://slopstopper.dev/docs/reliability/agent-markdown.html">
+    <link rel="alternate" type="text/markdown" href="agent-markdown.html.md">
 
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://slopstopper.dev/docs/reliability/agent-markdown.html">
@@ -133,7 +134,7 @@ task ss:reliability:agent-markdown -- --require true --pages /,/docs/</code></pr
 <p>Pick one route and set <code>require</code> once every page answers.</p>
 <ul>
   <li><strong>Behind Cloudflare:</strong> turn on Markdown for Agents for the zone. Nothing changes in the repo, and the local build still has no markdown, so use <code>require: deployed</code>. Ask a deployed page yourself with <code>curl -sI -H 'Accept: text/markdown' https://your-site.example.com/</code></li>
-  <li><strong>A static site generator:</strong> emit the markdown source beside each page (<code>/guide.md</code> next to <code>/guide.html</code>). Most generators have a setting or plugin for it. The check finds twins without a <code>&lt;link&gt;</code>; add the <code>&lt;link&gt;</code> when the file lives somewhere else</li>
+  <li><strong>A static site generator:</strong> emit the markdown source beside each page (<code>/guide.md</code> next to <code>/guide.html</code>). Most generators have a setting or plugin for it. The check finds twins without a <code>&lt;link&gt;</code>; add the <code>&lt;link&gt;</code> when the file lives somewhere else, or so an agent that does not guess finds it. This works on any host and on a pull request's local build, so <code>require: true</code> holds everywhere. slopstopper.dev does it with <a href="https://github.com/hungovercoders/slopstopper/blob/main/scripts/sitemarkdown.py" rel="noopener noreferrer"><code>scripts/sitemarkdown.py</code></a></li>
   <li><strong>A server-rendered app:</strong> answer <code>Accept: text/markdown</code> on the page's own route with <code>Content-Type: text/markdown</code> and <code>Vary: Accept</code></li>
 </ul>
 <h2 id="troubleshooting">Troubleshooting</h2>
