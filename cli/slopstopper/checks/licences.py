@@ -621,7 +621,7 @@ def _python_packages(root: Path, manifests: list[Path], include_dev: bool = Fals
         return []
     if not ((declared | projects) & set(installed)):
         return (
-            f"none of the dependencies declared in {', '.join(f'`{m.relative_to(root)}`' for m in manifests)} is installed in "
+            f"none of the dependencies declared in {', '.join(f'`{m.relative_to(root).as_posix()}`' for m in manifests)} is installed in "
             f"`{python}`'s environment, so there is no resolved tree to inventory; install the project there first "
             "(CI: a `pip install` step before this check), or point security.licences.python at the interpreter that has it"
         )
@@ -691,12 +691,12 @@ def _inventory(root: Path, include_dev: bool) -> tuple[list[dict], list[str], li
             continue
         dev = [p for p in found if p.get("dev_skipped")]
         if dev:
-            skipped.append(f"`{lockfile.relative_to(root)}`: {len(dev)} devDependencies not judged (they do not ship; `security.licences.include_dev: true` judges them too)")
+            skipped.append(f"`{lockfile.relative_to(root).as_posix()}`: {len(dev)} devDependencies not judged (they do not ship; `security.licences.include_dev: true` judges them too)")
         packages += [p for p in found if not p.get("dev_skipped")]
     for name in ("yarn.lock", "pnpm-lock.yaml"):
         for d in _manifest_dirs(root):
             if (d / name).is_file():
-                skipped.append(f"`{(d / name).relative_to(root)}` carries no licence data, so that tree was not judged")
+                skipped.append(f"`{(d / name).relative_to(root).as_posix()}` carries no licence data, so that tree was not judged")
     manifests = _python_manifests(root)
     if manifests:
         found, notes, failed = _python_inventory(root, manifests, include_dev)
@@ -708,7 +708,7 @@ def _inventory(root: Path, include_dev: bool) -> tuple[list[dict], list[str], li
 
 def _python_inventory(root: Path, manifests: list[Path], include_dev: bool) -> tuple[list[dict], list[str], list[str]]:
     """The Python part of `_inventory`: (packages, notes, failures)."""
-    names = ", ".join(f"`{m.relative_to(root)}`" for m in manifests)
+    names = ", ".join(f"`{m.relative_to(root).as_posix()}`" for m in manifests)
     notes: list[str] = []
     found = _python_packages(root, manifests, include_dev)
     if isinstance(found, str):
@@ -725,7 +725,7 @@ def _python_inventory(root: Path, manifests: list[Path], include_dev: bool) -> t
     for manifest in manifests:
         _, _, optional = _declared(manifest, include_dev)
         if optional:
-            notes.append(f"`{manifest.relative_to(root)}`: {len(optional)} optional (extras / Poetry group) dependencies not judged (they do not ship; `security.licences.include_dev: true` judges them too)")
+            notes.append(f"`{manifest.relative_to(root).as_posix()}`: {len(optional)} optional (extras / Poetry group) dependencies not judged (they do not ship; `security.licences.include_dev: true` judges them too)")
     return found, notes, []
 
 
@@ -741,11 +741,12 @@ def run(args: list[str] | None = None) -> int:
         return reject_extra_args(CHECK_NAME, args)
     output.running("Judging every resolved dependency's licence against the policy…")
     policy_path = _policy_path()
+    policy_label = policy_path.as_posix()
     if not policy_path.is_file():
-        return _cannot_run([f"No licence policy at `{policy_path}`. install.sh seeds it; `security.licences.policy` can point elsewhere."])
+        return _cannot_run([f"No licence policy at `{policy_label}`. install.sh seeds it; `security.licences.policy` can point elsewhere."])
     policy = _read_policy(policy_path)
     if policy is None:
-        return _cannot_run([f"`{policy_path}` carries neither `allow-licenses` nor `deny-licenses`, so there is nothing to judge against."])
+        return _cannot_run([f"`{policy_label}` carries neither `allow-licenses` nor `deny-licenses`, so there is nothing to judge against."])
     root = Path.cwd()
     packages, skipped, failures = _inventory(root, config.get_bool("security.licences.include_dev", False))
     if failures:
@@ -755,7 +756,7 @@ def run(args: list[str] | None = None) -> int:
     for pkg in packages:
         per_ecosystem[pkg["ecosystem"]] = per_ecosystem.get(pkg["ecosystem"], 0) + 1
     result = {
-        "policy": str(policy_path), "judged": len(packages), "per_ecosystem": per_ecosystem,
+        "policy": policy_label, "judged": len(packages), "per_ecosystem": per_ecosystem,
         "denied": denied, "unknown": unknown, "not_scanned": skipped,
     }
     _report.write_reports(REPORT_JSON, REPORT_MD, result, _build_md_report)
@@ -767,7 +768,7 @@ def run(args: list[str] | None = None) -> int:
         output.info(f"{len(unknown)} package(s) state no SPDX licence; listed in the report, not failed")
     output.footer(REPORT_DIR, [REPORT_MD.name])
     if denied:
-        output.error(f"{len(denied)} package(s) carry a licence outside `{policy_path}`: " + ", ".join(f"{p['name']} ({p['licence']})" for p in denied[:5]) + (" …" if len(denied) > 5 else ""))
+        output.error(f"{len(denied)} package(s) carry a licence outside `{policy_label}`: " + ", ".join(f"{p['name']} ({p['licence']})" for p in denied[:5]) + (" …" if len(denied) > 5 else ""))
         return 1
     output.success(f"Every one of {len(packages)} judged licence(s) is on the allowlist")
     return 0
