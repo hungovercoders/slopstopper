@@ -89,7 +89,7 @@
                     <details class="details">
                         <summary>The commands</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--sh"><pre><code>slopstopper checks list                       # see what's available
+                            <div class="codeblock codeblock--sh" role="region" aria-label="slopstopper-cli: The commands" tabindex="0"><pre><code>slopstopper checks list                       # see what's available
     slopstopper doctor                            # verify external tools
     slopstopper run hygiene:docs-size             # run a check (writes .ss/reports/...)
     slopstopper emit hygiene:docs-size --target pr-comment
@@ -122,7 +122,7 @@
                 <details class="details">
                     <summary>Taskfile excerpt</summary>
                     <div class="details__body">
-                        <div class="codeblock codeblock--yaml"><pre><code>tasks:
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="Task: Taskfile excerpt" tabindex="0"><pre><code>tasks:
   hygiene:docs-size:
     cmds: [slopstopper run hygiene:docs-size]
   reliability:accessibility:
@@ -140,7 +140,7 @@
                 <details class="details">
                     <summary>.githooks/pre-push (installed)</summary>
                     <div class="details__body">
-                        <div class="codeblock codeblock--sh"><pre><code># Runs through `mise exec` because git hooks don't source your shell profile.
+                        <div class="codeblock codeblock--sh" role="region" aria-label="Git hooks: .githooks/pre-push (installed)" tabindex="0"><pre><code># Runs through `mise exec` because git hooks don't source your shell profile.
 exec mise exec -- task ss:hygiene:test</code></pre></div>
                         <p>The same command CI runs.</p>
                         <a class="details__source" href="https://github.com/hungovercoders/slopstopper/blob/main/.githooks/pre-push" rel="noopener noreferrer">View .githooks/pre-push →</a>
@@ -164,7 +164,7 @@ exec mise exec -- task ss:hygiene:test</code></pre></div>
                     <details class="details">
                         <summary>Workflow excerpt</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>jobs:
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Semgrep: Workflow excerpt" tabindex="0"><pre><code>jobs:
       sast:
         name: Static Application Security Testing with Semgrep
         steps:
@@ -185,7 +185,7 @@ exec mise exec -- task ss:hygiene:test</code></pre></div>
                 <details class="details">
                     <summary>Workflow excerpt</summary>
                     <div class="details__body">
-                        <div class="codeblock codeblock--yaml"><pre><code>jobs:
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="OWASP ZAP: Workflow excerpt" tabindex="0"><pre><code>jobs:
   dast:
     name: Dynamic Application Security Testing with OWASP ZAP
     steps:
@@ -206,7 +206,7 @@ exec mise exec -- task ss:hygiene:test</code></pre></div>
                 <details class="details">
                     <summary>Workflow excerpt</summary>
                     <div class="details__body">
-                        <div class="codeblock codeblock--yaml"><pre><code>jobs:
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="Trivy: Workflow excerpt" tabindex="0"><pre><code>jobs:
   dependencies:
     name: Scan Dependencies with Trivy
     steps:
@@ -227,7 +227,7 @@ exec mise exec -- task ss:hygiene:test</code></pre></div>
                 <details class="details">
                     <summary>Workflow excerpt</summary>
                     <div class="details__body">
-                        <div class="codeblock codeblock--yaml"><pre><code>jobs:
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="Licence inventory: Workflow excerpt" tabindex="0"><pre><code>jobs:
   licences:
     name: Judge dependency licences
     steps:
@@ -247,7 +247,7 @@ exec mise exec -- task ss:hygiene:test</code></pre></div>
                 <details class="details">
                     <summary>Workflow excerpt</summary>
                     <div class="details__body">
-                        <div class="codeblock codeblock--yaml"><pre><code>jobs:
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="Gitleaks: Workflow excerpt" tabindex="0"><pre><code>jobs:
   secrets:
     name: Detect Secrets with Gitleaks
     steps:
@@ -276,7 +276,7 @@ exec mise exec -- task ss:hygiene:test</code></pre></div>
                     <details class="details">
                         <summary>playwright.config.js (bundled)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>export default defineConfig({
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Playwright: playwright.config.js (bundled)" tabindex="0"><pre><code>export default defineConfig({
       testDir: './tests',                 // points at the bundled spec dir
       use: {
         baseURL: process.env.SMOKE_TEST_URL || 'http://localhost:8080',
@@ -296,7 +296,7 @@ exec mise exec -- task ss:hygiene:test</code></pre></div>
                 <details class="details">
                     <summary>Workflow excerpt</summary>
                     <div class="details__body">
-                        <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Accessibility Check
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="axe-core: Workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Accessibility Check
 on:
   pull_request:      { branches: [main] }
   push:              { branches: [main] }
@@ -317,7 +317,7 @@ on:
                 <details class="details">
                     <summary>lighthouserc.json (bundled)</summary>
                     <div class="details__body">
-                        <div class="codeblock codeblock--yaml"><pre><code>{
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="Lighthouse CI: lighthouserc.json (bundled)" tabindex="0"><pre><code>{
   "ci": {
     "collect": { "url": ["http://localhost:8080/"] },
     "assert":  {
@@ -345,7 +345,7 @@ on:
                 <details class="details">
                     <summary>Taskfile excerpt</summary>
                     <div class="details__body">
-                        <div class="codeblock codeblock--yaml"><pre><code>reliability:seo:
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="SEO Metatag Check: Taskfile excerpt" tabindex="0"><pre><code>reliability:seo:
   desc: Validate SEO + social-share metatags on a live URL
   cmds:
     - slopstopper run reliability:seo -- {{.CLI_ARGS}}
@@ -367,7 +367,7 @@ on:
                 <details class="details">
                     <summary>Taskfile excerpt</summary>
                     <div class="details__body">
-                        <div class="codeblock codeblock--yaml"><pre><code>reliability:llms-txt:
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="llms.txt Check: Taskfile excerpt" tabindex="0"><pre><code>reliability:llms-txt:
   desc: Validate the llms.txt AI-discoverability map on a live URL
   cmds:
     - slopstopper run reliability:llms-txt -- {{.CLI_ARGS}}
@@ -388,7 +388,7 @@ on:
                 <details class="details">
                     <summary>Taskfile excerpt</summary>
                     <div class="details__body">
-                        <div class="codeblock codeblock--yaml"><pre><code>reliability:agent-markdown:
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="Markdown for Agents Check: Taskfile excerpt" tabindex="0"><pre><code>reliability:agent-markdown:
   desc: Check each page offers a sound markdown version of itself for AI agents
   cmds:
     - slopstopper run reliability:agent-markdown -- {{.CLI_ARGS}}
@@ -409,7 +409,7 @@ on:
                 <details class="details">
                     <summary>Taskfile excerpt</summary>
                     <div class="details__body">
-                        <div class="codeblock codeblock--yaml"><pre><code>reliability:robots-txt:
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="robots.txt Check: Taskfile excerpt" tabindex="0"><pre><code>reliability:robots-txt:
   desc: Audit robots.txt for discoverability + accidental de-indexing on a live URL
   cmds:
     - slopstopper run reliability:robots-txt -- {{.CLI_ARGS}}
@@ -430,7 +430,7 @@ on:
                 <details class="details">
                     <summary>Taskfile excerpt</summary>
                     <div class="details__body">
-                        <div class="codeblock codeblock--yaml"><pre><code>reliability:sitemap:
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="sitemap Check: Taskfile excerpt" tabindex="0"><pre><code>reliability:sitemap:
   desc: Audit sitemap.xml completeness + drift by crawling a live URL
   cmds:
     - slopstopper run reliability:sitemap -- {{.CLI_ARGS}}
@@ -460,7 +460,7 @@ on:
                     <details class="details">
                         <summary>Workflow excerpt</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>jobs:
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Lizard: Workflow excerpt" tabindex="0"><pre><code>jobs:
       complexity:
         steps:
           - uses: ./.github/actions/ss-setup

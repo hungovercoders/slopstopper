@@ -105,7 +105,7 @@
                         <summary>SAST (Semgrep)</summary>
                         <div class="details__body">
                             <!-- sync this excerpt if the workflow's first job step changes -->
-                            <div class="codeblock codeblock--yaml" role="region" aria-label="SAST workflow excerpt"><pre><code>name: SlopStopper · SAST Analysis
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="SAST workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · SAST Analysis
     on:
       pull_request: { branches: [ main ] }
       push:         { branches: [ main ] }
@@ -127,7 +127,7 @@
                     <details class="details">
                         <summary>DAST (OWASP ZAP)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · DAST Analysis
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="DAST (OWASP ZAP) workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · DAST Analysis
     on:
       pull_request: { branches: [ main ] }
       push:         { branches: [ main ] }
@@ -151,7 +151,7 @@
                     <details class="details">
                         <summary>Secrets (Gitleaks)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Secrets Detection
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Secrets (Gitleaks) workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Secrets Detection
     on:
       pull_request: { branches: [ main ] }
       push:         { branches: [ main ] }
@@ -173,7 +173,7 @@
                     <details class="details">
                         <summary>Dependencies (Trivy + Dependency Review)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Dependency Vulnerability Scan
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Dependencies (Trivy + Dependency Review) workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Dependency Vulnerability Scan
     on:
       pull_request: { branches: [ main ] }
       push:         { branches: [ main ] }
@@ -196,7 +196,7 @@
                     <details class="details">
                         <summary>Licences (the whole resolved tree)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Licence Inventory
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Licences (the whole resolved tree) workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Licence Inventory
     on:
       pull_request: { branches: [ main ] }
       push:         { branches: [ main ] }
@@ -240,7 +240,7 @@
                     <details class="details">
                         <summary>Smoke Tests (Playwright)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Reliability Smoke Tests
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Smoke Tests (Playwright) workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Reliability Smoke Tests
     on:
       pull_request: { branches: [ main ] }
       push:         { branches: [ main ] }
@@ -263,7 +263,7 @@
                     <details class="details">
                         <summary>E2E Journeys (Playwright)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · E2E Check
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="E2E Journeys (Playwright) workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · E2E Check
     on:
       pull_request: { branches: [ main ] }
       push:         { branches: [ main ] }
@@ -288,7 +288,7 @@
                         <summary>Broken-Link Checks</summary>
                         <div class="details__body">
                             <!-- sync this excerpt if the workflow's first job step changes -->
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Reliability Broken Links
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Broken-Link Checks workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Reliability Broken Links
     on:
       pull_request: { branches: [main] }
       push:         { branches: [main] }
@@ -312,7 +312,7 @@
                     <details class="details">
                         <summary>Accessibility (axe-core)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Accessibility Check
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Accessibility (axe-core) workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Accessibility Check
     on:
       pull_request:      { branches: [main] }
       push:              { branches: [main] }
@@ -336,7 +336,7 @@
                     <details class="details">
                         <summary>Core Web Vitals (Lighthouse CI)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Core Web Vitals
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Core Web Vitals (Lighthouse CI) workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Core Web Vitals
     on:
       deployment_status:
       schedule: [ { cron: '23 0 * * *' } ]   # nightly prod
@@ -360,7 +360,7 @@
                     <details class="details">
                         <summary>SEO &amp; Social-Share (OpenGraph + Twitter Card)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · SEO Metatag Check
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="SEO &amp; Social-Share (OpenGraph + Twitter Card) workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · SEO Metatag Check
     on:
       pull_request: { branches: [main] }
       push:         { branches: [main] }
@@ -385,7 +385,7 @@
                     <details class="details">
                         <summary>llms.txt (AI-discoverability)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · llms.txt Check
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="llms.txt (AI-discoverability) workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · llms.txt Check
     on:
       pull_request: { branches: [main] }
       push:         { branches: [main] }
@@ -410,7 +410,7 @@
                     <details class="details">
                         <summary>Markdown for agents</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Agent Markdown Check
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Markdown for agents workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Agent Markdown Check
     on:
       pull_request: { branches: [main] }
       push:         { branches: [main] }
@@ -435,7 +435,7 @@
                     <details class="details">
                         <summary>robots.txt (discoverability + de-index guard)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · robots.txt Check
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="robots.txt (discoverability + de-index guard) workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · robots.txt Check
     on:
       pull_request: { branches: [main] }
       push:         { branches: [main] }
@@ -460,7 +460,7 @@
                     <details class="details">
                         <summary>sitemap.xml (completeness + drift)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · sitemap Check
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="sitemap.xml (completeness + drift) workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · sitemap Check
     on:
       pull_request: { branches: [main] }
       push:         { branches: [main] }
@@ -508,7 +508,7 @@
                     <details class="details">
                         <summary>Complexity (Lizard)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Code Complexity Check
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Complexity (Lizard) workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Code Complexity Check
     on:
       pull_request: { branches: [ main ] }
       push:         { branches: [ main ] }
@@ -529,7 +529,7 @@
                     <details class="details">
                         <summary>Doc Structure, Accuracy &amp; Entry Files</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Hygiene - Documentation Accuracy Check
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Doc Structure, Accuracy &amp; Entry Files workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Hygiene - Documentation Accuracy Check
     on:
       schedule: [ { cron: '47 6 * * 1' } ]   # weekly
       pull_request:                         # every PR, no paths filter: a deleted
@@ -548,7 +548,7 @@
                         <summary>CSP Exceptions Drift</summary>
                         <div class="details__body">
                             <!-- sync this excerpt if the workflow's first job step changes -->
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Hygiene - CSP Exceptions Drift Check
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="CSP Exceptions Drift workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Hygiene - CSP Exceptions Drift Check
     on:
       pull_request:
       push: { branches: [main] }
@@ -571,7 +571,7 @@
                         <summary>Privacy Statement</summary>
                         <div class="details__body">
                             <!-- sync this excerpt if the workflow's first job step changes -->
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Hygiene - Privacy Statement Check
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Privacy Statement workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Hygiene - Privacy Statement Check
     on:
       pull_request:
       push: { branches: [main] }
@@ -593,7 +593,7 @@
                     <details class="details">
                         <summary>Auto-label PRs</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Hygiene - Auto Label PRs
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Auto-label PRs workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Hygiene - Auto Label PRs
     on:
       pull_request:
         types: [opened, synchronize, reopened]
@@ -609,7 +609,7 @@
                     <details class="details">
                         <summary>Local pre-push gate</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--sh"><pre><code># .githooks/pre-push (wired via core.hooksPath by install.sh)
+                            <div class="codeblock codeblock--sh" role="region" aria-label="Local pre-push gate workflow excerpt" tabindex="0"><pre><code># .githooks/pre-push (wired via core.hooksPath by install.sh)
     # Runs the fast static hygiene checks before every push.
     exec mise exec -- task ss:hygiene:test</code></pre></div>
                             <p class="details__hint">The same <code>task ss:hygiene:test</code> that CI runs, so the hook, your terminal and CI run one command. Only the static hygiene subset runs locally (seconds, no server); the server/browser checks stay in CI. <code>install.sh</code> won't override an existing <code>husky</code> / <code>lefthook</code> / <code>pre-commit</code> setup; opt out with <code>--no-hooks</code>, or bypass a single push with <code>git push --no-verify</code>.</p>
@@ -636,7 +636,7 @@
                     <details class="details">
                         <summary>Failure Alerts</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Raise Issue on Workflow Failure
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Failure Alerts workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Raise Issue on Workflow Failure
     on:
       workflow_run:
         workflows: ["SAST Analysis", "DAST Analysis", ...]
@@ -657,7 +657,7 @@
                     <details class="details">
                         <summary>Doc Auto-Updater (agentic)</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Hygiene - Documentation Updater
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Doc Auto-Updater (agentic) workflow excerpt" tabindex="0"><pre><code>name: SlopStopper · Hygiene - Documentation Updater
     on:
       schedule: [ { cron: 'weekly' } ]
       workflow_dispatch:
@@ -692,7 +692,7 @@
                     <details class="details">
                         <summary>wrangler.jsonc</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>{
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="wrangler.jsonc workflow excerpt" tabindex="0"><pre><code>{
       "name": "slopstopper",
       "main": "worker/index.ts",
       "compatibility_date": "2026-06-01",
@@ -710,7 +710,7 @@
                     <details class="details">
                         <summary>Headers source-of-truth</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml"><pre><code>[
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Headers source-of-truth workflow excerpt" tabindex="0"><pre><code>[
       {
         "for": "/*",
         "values": {
@@ -1055,7 +1055,7 @@
                     <summary>What a Taskfile entry looks like</summary>
                     <div class="details__body">
                         <p>Definitions inside <code>Taskfile.ss.yml</code> use bare names. The root <code>Taskfile.yml</code> imports them under the <code>ss</code> namespace via <code>includes:</code>, so you invoke them with the prefix (<code>task ss:reliability:accessibility</code>). Each shim is a thin pass-through to <code>slopstopper-cli</code>, which owns the heavy lifting (Playwright, axe-core, Lighthouse CI, Semgrep, Trivy, ZAP and the rest). The Taskfile is only the canonical way to invoke them:</p>
-                        <div class="codeblock codeblock--yaml"><pre><code># Taskfile.ss.yml: bare names, defined under the `ss` namespace
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="What a Taskfile entry looks like workflow excerpt" tabindex="0"><pre><code># Taskfile.ss.yml: bare names, defined under the `ss` namespace
 reliability:accessibility:
   desc: Run accessibility audit against a live URL
   cmds:
@@ -1064,7 +1064,7 @@ reliability:accessibility:
 # Pass a URL and flags through `--`:
 #   task ss:reliability:accessibility -- https://example.com --ci</code></pre></div>
                         <p>And the wiring in the root <code>Taskfile.yml</code> is:</p>
-                        <div class="codeblock codeblock--yaml"><pre><code># Taskfile.yml: thin integration layer
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="What a Taskfile entry looks like workflow excerpt" tabindex="0"><pre><code># Taskfile.yml: thin integration layer
 version: '3'
 includes:
   ss:
