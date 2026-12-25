@@ -71,7 +71,9 @@ tasks:
       meta description, canonical, viewport, OpenGraph (og:title /
       description / type / url / image) and Twitter Card (twitter:card
       / title / description / image). Also HEAD-checks og:image to
-      confirm it is reachable and returns image/* content.
+      confirm it is reachable and returns image/* content, and asserts the
+      page's text is in the served HTML, not only there after JavaScript
+      runs (`reliability.seo.min_text_chars`).
 
       Configuration (environment variables; SEO_PAGES is also read
       from .slopstopper.yml's `pages.seo`):
@@ -81,6 +83,8 @@ tasks:
         SEO_VERIFY_OG_IMAGE   - 0 to skip HEAD-fetching og:image (default: 1)
         SEO_OG_IMAGE_BASE     - rewrite absolute og:image / twitter:image
                                 origin to this base before HEAD-checking
+        SEO_MIN_TEXT_CHARS    - visible text a served page must carry, in
+                                characters (default: 50; 0 turns it off)
 
       Usage:
         task ss:reliability:seo -- https://your-site.example.com
@@ -197,16 +201,20 @@ tasks:
       from search. The hard-fail bar is scoped to real damage (reachable,
       non-empty, no blanket disallow, at least one `Sitemap:`); the text/plain
       content-type and a stray `Llms:` line (not a directive; Lighthouse
-      scores it 0) are advisory notes.
+      scores it 0) are advisory notes. The report lists which known AI
+      agents the file disallows; `ai_answers` / `ai_training` (allow, block
+      or ignore) decide whether that fails.
 
-      Configuration (environment variables; allow_disallow_all / check_links
-      are also read from .slopstopper.yml's `reliability.robots_txt`):
+      Configuration (environment variables; allow_disallow_all, check_links,
+      ai_answers, ai_training and ai_extra_agents are also read from
+      .slopstopper.yml's `reliability.robots_txt`):
         ROBOTS_TXT_TEST_URL  - base URL to audit (required)
         ROBOTS_TXT_PATH      - path to the file (default: /robots.txt)
 
       Flags:
         --check-links         - HEAD-verify Sitemap: targets resolve
         --allow-disallow-all  - permit a blanket `Disallow: /` without failing
+        --ai-answers / --ai-training {allow,block,ignore}
 
       Usage:
         task ss:reliability:robots-txt -- https://your-site.example.com

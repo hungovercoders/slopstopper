@@ -11,6 +11,15 @@ triangle.
 
 The hard-fail bar is deliberately scoped to real damage: reachable,
 non-empty, no blanket `Disallow: /`, and at least one `Sitemap:` pointer.
+
+A file can also shut out the AI agents by name while `User-agent: *`
+stays open, and a CDN can prepend such a block from a dashboard switch
+with no change in the repo. So the report always lists, for each known AI
+agent, whether the file lets it in. That list fails nothing until the
+config says what the site intends: `ai_answers` for the agents that fetch
+a page to answer a question (search and assistants), `ai_training` for
+the crawlers that collect training data. Each is `allow` (fail when one
+is shut out), `block` (fail when one is let in) or `ignore`.
 The `text/plain` content-type is an advisory note. So is an `Llms:` line,
 when one is present: it is not a robots.txt directive, no crawler reads
 it, Lighthouse's robots-txt audit scores the file 0 for an unknown
@@ -20,6 +29,7 @@ directive, and `/llms.txt` is found at its own path (which
 CLI surface:
   slopstopper run reliability:robots-txt -- --url URL [--path /robots.txt]
         [--check-links] [--allow-disallow-all]
+        [--ai-answers {allow,block,ignore}] [--ai-training {allow,block,ignore}]
 
 Stdlib-only (urllib). Writes .ss/reports/robots-txt/robots-txt-report.{md,json}.
 
@@ -29,6 +39,9 @@ Configuration (.slopstopper.yml, all optional):
       robots_txt:
         allow_disallow_all: false   # suppress the blanket `Disallow: /` failure
         check_links: false           # HEAD-verify Sitemap: targets resolve
+        ai_answers: ignore           # allow | block | ignore: search and assistant agents
+        ai_training: ignore          # allow | block | ignore: training-data crawlers
+        ai_extra_agents: []          # more user agents to assess: Name, or Name:training
 
 A `require_llms` key is ignored with a note.
 
@@ -62,6 +75,34 @@ REPORT_MD = REPORT_DIR / "robots-txt-report.md"
 USER_AGENT = "SlopStopper-RobotsTxt-Check/1.0"
 DEFAULT_PATH = "/robots.txt"
 PLAIN_CONTENT_TYPES = ("text/plain",)
+
+# The AI user agents the report assesses, by what they fetch a page for.
+# `answers`: to answer someone's question now (an AI search index, or an
+# assistant fetching on a person's behalf). `training`: to collect data a
+# model is trained on. Names as each operator publishes them, last
+# reviewed December 2026. The list goes stale: `ai_extra_agents` adds to
+# it, and the report says an agent that is not listed was not assessed.
+ANSWERS = "answers"
+TRAINING = "training"
+AI_AGENTS: tuple[tuple[str, str], ...] = (
+    ("OAI-SearchBot", ANSWERS),
+    ("ChatGPT-User", ANSWERS),
+    ("Claude-SearchBot", ANSWERS),
+    ("Claude-User", ANSWERS),
+    ("PerplexityBot", ANSWERS),
+    ("Perplexity-User", ANSWERS),
+    ("GPTBot", TRAINING),
+    ("ClaudeBot", TRAINING),
+    ("Google-Extended", TRAINING),
+    ("Applebot-Extended", TRAINING),
+    ("CCBot", TRAINING),
+    ("meta-externalagent", TRAINING),
+    ("Bytespider", TRAINING),
+    ("Amazonbot", TRAINING),
+)
+INTENTS = ("allow", "block", "ignore")
+# The Content Signals a robots.txt can declare, and the use each speaks to.
+_SIGNAL_FOR = {ANSWERS: "ai-input", TRAINING: "ai-train"}
 
 # Consumed by `slopstopper emit reliability:robots-txt --target pr-comment`.
 # No issue keys: the check's exit code fails the workflow, no
@@ -112,17 +153,17 @@ def _matches_every_path(pattern: str) -> bool:
     return bool(pattern) and pattern.rstrip("*") in ("/", "")
 
 
-def _blocks_all_crawlers(body: str) -> bool:
-    """True if the `User-agent: *` group disallows every path.
+_GROUP_RULES = ("disallow", "allow", "content-signal")
 
-    Groups start with one or more `User-agent` lines and run until the next
-    group. A `Disallow: /` in the wildcard group removes the whole site
-    from compliant crawlers, which is the de-index footgun; `/*` and a bare
-    `*` match every path too, and crawlers treat them the same.
+
+def _groups(body: str) -> list[tuple[list[str], list[tuple[str, str]]]]:
+    """The file's groups, in order, as `(user agents, [(field, value)])`.
+
+    A group starts with one or more `User-agent` lines and runs until the
+    next `User-agent` line that follows a rule.
     """
-    agents: list[str] = []
-    star_group = False
-    started_rules = False
+    groups: list[tuple[list[str], list[tuple[str, str]]]] = []
+    started_rules = True
     for line in body.splitlines():
         parsed = _directive(line)
         if not parsed:
@@ -130,16 +171,114 @@ def _blocks_all_crawlers(body: str) -> bool:
         field, value = parsed
         if field == "user-agent":
             if started_rules:
-                # A new group begins after the previous group's rules.
-                agents = []
+                groups.append(([], []))
                 started_rules = False
-            agents.append(value)
-            star_group = "*" in agents
-        elif field in ("disallow", "allow"):
+            groups[-1][0].append(value)
+        elif field in _GROUP_RULES and groups:
             started_rules = True
-            if field == "disallow" and star_group and _matches_every_path(value):
-                return True
-    return False
+            groups[-1][1].append((field, value))
+    return groups
+
+
+def _shuts_out(rules: list[tuple[str, str]]) -> bool:
+    """True when a group's rules keep its agents off the whole site: a
+    `Disallow` that matches every path, and no `Allow` that does (an
+    equally specific `Allow` wins)."""
+    disallowed = any(f == "disallow" and _matches_every_path(v) for f, v in rules)
+    allowed = any(f == "allow" and _matches_every_path(v) for f, v in rules)
+    return disallowed and not allowed
+
+
+def _blocks_all_crawlers(body: str) -> bool:
+    """True if a `User-agent: *` group disallows every path.
+
+    A `Disallow: /` in the wildcard group removes the whole site from
+    compliant crawlers, which is the de-index footgun; `/*` and a bare `*`
+    match every path too, and crawlers treat them the same. An `Allow`
+    beside it does not rescue the file here: the guard is for the line
+    itself.
+    """
+    return any(
+        "*" in agents and any(f == "disallow" and _matches_every_path(v) for f, v in rules)
+        for agents, rules in _groups(body)
+    )
+
+
+def _rules_for(agent: str, groups: list[tuple[list[str], list[tuple[str, str]]]]) -> tuple[str, list[tuple[str, str]]]:
+    """The rules a crawler called `agent` obeys, and which group they came
+    from: every group that names it (a crawler merges those), else the
+    `*` groups, else none. Names compare without case, as crawlers do."""
+    for name in dict.fromkeys((agent.lower(), "*")):
+        mine = [rules for agents, rules in groups if name in (a.lower() for a in agents)]
+        if mine:
+            label = "*" if name == "*" else agent
+            return f"User-agent: {label}", [rule for rules in mine for rule in rules]
+    return "no rule", []
+
+
+def _signals(rules: list[tuple[str, str]]) -> dict[str, str]:
+    """`{search: yes, ai-train: no, …}` from a group's Content-Signal lines."""
+    found: dict[str, str] = {}
+    for field, value in rules:
+        if field != "content-signal":
+            continue
+        for part in value.split(","):
+            key, _, val = part.partition("=")
+            if key.strip() and val.strip():
+                found[key.strip().lower()] = val.strip().lower()
+    return found
+
+
+def _extra_agents(raw: list[str]) -> list[tuple[str, str]]:
+    """`Name` or `Name:training` entries from `ai_extra_agents`."""
+    extra: list[tuple[str, str]] = []
+    for entry in raw:
+        name, _, use = str(entry).partition(":")
+        if name.strip():
+            extra.append((name.strip(), TRAINING if use.strip().lower() == TRAINING else ANSWERS))
+    return extra
+
+
+def _assess_agents(body: str, extra: list[tuple[str, str]]) -> list[dict]:
+    """One row per known AI agent: `{agent, use, blocked, decided_by}`."""
+    groups = _groups(body)
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for agent, use in (*AI_AGENTS, *extra):
+        if agent.lower() in seen:
+            continue
+        seen.add(agent.lower())
+        decided_by, rules = _rules_for(agent, groups)
+        rows.append({"agent": agent, "use": use, "blocked": _shuts_out(rules), "decided_by": decided_by})
+    return rows
+
+
+def _judge_agents(rows: list[dict], intents: dict[str, str], signals: dict[str, str]) -> tuple[list[str], list[str]]:
+    """(issues, notes) from the agents' rows and what the site intends."""
+    issues: list[str] = []
+    notes: list[str] = []
+    for use, knob in ((ANSWERS, "ai_answers"), (TRAINING, "ai_training")):
+        intent = intents.get(use, "ignore")
+        mine = [row for row in rows if row["use"] == use]
+        shut = [row["agent"] for row in mine if row["blocked"]]
+        let_in = [row["agent"] for row in mine if not row["blocked"]]
+        if intent == "allow" and shut:
+            issues.append(
+                f"{len(shut)} AI {use} agent(s) are disallowed from the whole site ({', '.join(shut)}), "
+                f"but reliability.robots_txt.{knob} is `allow`"
+            )
+        elif intent == "block" and let_in:
+            issues.append(
+                f"{len(let_in)} AI {use} agent(s) are not disallowed ({', '.join(let_in)}), "
+                f"but reliability.robots_txt.{knob} is `block`"
+            )
+        signal = signals.get(_SIGNAL_FOR[use])
+        if (intent, signal) in (("allow", "no"), ("block", "yes")):
+            notes.append(
+                f"`Content-Signal: {_SIGNAL_FOR[use]}={signal}` says the opposite of "
+                f"reliability.robots_txt.{knob}: `{intent}`"
+            )
+    return issues, notes
 
 
 # ── content validation ───────────────────────────────────────────
@@ -150,8 +289,11 @@ def _validate_body(
     ctype: str,
     body: str,
     allow_disallow_all: bool,
+    ai: dict | None = None,
 ) -> tuple[list[str], list[str], dict]:
-    """Return (issues, notes, parsed) for a fetched robots.txt body."""
+    """Return (issues, notes, parsed) for a fetched robots.txt body. `ai`
+    is `{answers, training, extra}`: the two intents and the extra agents."""
+    ai = ai or {}
     issues: list[str] = []
     notes: list[str] = []
 
@@ -179,7 +321,13 @@ def _validate_body(
             "audit scores the file 0 for it, and /llms.txt is found at its own path. Remove the line"
         )
 
-    return issues, notes, {"sitemaps": sitemaps}
+    agents = _assess_agents(body, ai.get("extra") or [])
+    signals = _signals(_rules_for("*", _groups(body))[1])
+    ai_issues, ai_notes = _judge_agents(agents, ai, signals)
+    issues.extend(ai_issues)
+    notes.extend(ai_notes)
+
+    return issues, notes, {"sitemaps": sitemaps, "ai_agents": agents, "content_signal": signals}
 
 
 def _check_links(urls: list[str], notes: list[str]) -> list[dict]:
@@ -199,6 +347,7 @@ def _audit(
     path: str,
     check_links: bool,
     allow_disallow_all: bool,
+    ai: dict | None = None,
 ) -> dict:
     file_url = urllib.parse.urljoin(base.rstrip("/") + "/", path.lstrip("/"))
 
@@ -212,9 +361,11 @@ def _audit(
             "notes": [],
             "sitemap_count": 0,
             "link_checks": [],
+            "ai_agents": [],
+            "content_signal": {},
         }
 
-    issues, notes, parsed = _validate_body(status, ctype, body, allow_disallow_all)
+    issues, notes, parsed = _validate_body(status, ctype, body, allow_disallow_all, ai)
 
     link_checks: list[dict] = []
     if check_links:
@@ -227,10 +378,38 @@ def _audit(
         "notes": notes,
         "sitemap_count": len(parsed["sitemaps"]),
         "link_checks": link_checks,
+        "ai_agents": parsed["ai_agents"],
+        "content_signal": parsed["content_signal"],
     }
 
 
 # ── markdown report ──────────────────────────────────────────────
+
+
+def _ai_section(result: dict) -> list[str]:
+    """The AI-agent table: always shown, whatever the site intends."""
+    rows = result.get("ai_agents") or []
+    if not rows:
+        return []
+    shut = sum(1 for row in rows if row["blocked"])
+    lines = [
+        "## AI agents",
+        "",
+        f"{shut} of {len(rows)} known AI agents are disallowed from the whole site. "
+        "An agent that is not listed here was not assessed.",
+        "",
+        "| Agent | Fetches for | This file | Decided by |",
+        "|---|---|---|---|",
+    ]
+    for row in rows:
+        verdict = "🚫 disallowed" if row["blocked"] else "✅ allowed"
+        lines.append(f"| `{row['agent']}` | {row['use']} | {verdict} | `{row['decided_by']}` |")
+    lines.append("")
+    signals = result.get("content_signal") or {}
+    declared = ", ".join(f"{key}={value}" for key, value in signals.items())
+    lines.append(f"**Content-Signal (`User-agent: *`):** {declared or 'none declared'}")
+    lines.append("")
+    return lines
 
 
 def _build_markdown_report(result: dict) -> str:
@@ -245,6 +424,7 @@ def _build_markdown_report(result: dict) -> str:
     lines.append("")
     lines.extend(_report.render_issues(result["issues"]))
     lines.extend(_report.render_notes(result["notes"]))
+    lines.extend(_ai_section(result))
     if result["link_checks"]:
         lines.append("<details><summary>Link checks</summary>")
         lines.append("")
@@ -274,6 +454,16 @@ def _build_markdown_report(result: dict) -> str:
         "can discover your URLs."
     )
     lines.append(
+        "- **AI agents disallowed, and you want them** → find the `User-agent:` group the table "
+        "names. If it is not in your repo's `robots.txt`, your CDN added it (Cloudflare's managed "
+        "`robots.txt` does when its AI policies are set to block): change the policy there."
+    )
+    lines.append(
+        "- **AI agents not disallowed, and you want them out** → add a `User-agent:` group with "
+        "`Disallow: /` for each, or turn on your CDN's managed block. `robots.txt` is a request, "
+        "not a barrier: a crawler can ignore it."
+    )
+    lines.append(
         "- **`Llms:` line** → remove it. It is not a robots.txt directive and Lighthouse scores "
         "the file 0 for it; `/llms.txt` is found at its own path."
     )
@@ -290,6 +480,12 @@ def _print_result(result: dict) -> None:
     output._emit(f"  {icon} {result['url']}")
     for issue in result["issues"]:
         output._emit(f"      - {issue}")
+    rows = result.get("ai_agents") or []
+    shut = [row["agent"] for row in rows if row["blocked"]]
+    if shut:
+        output._emit(f"  🚫 {len(shut)} of {len(rows)} known AI agents are disallowed: {', '.join(shut)}")
+    elif rows:
+        output._emit(f"  🤖 none of the {len(rows)} known AI agents is disallowed")
 
 
 # ── CLI entrypoint ───────────────────────────────────────────────
@@ -306,6 +502,8 @@ def _parse_args(args: list[str] | None) -> argparse.Namespace:
         action="store_true",
         help="Permit a blanket `Disallow: /` without failing",
     )
+    p.add_argument("--ai-answers", choices=INTENTS, default=None, help="Search and assistant agents: allow, block or ignore")
+    p.add_argument("--ai-training", choices=INTENTS, default=None, help="Training-data crawlers: allow, block or ignore")
     p.add_argument("--help", "-h", action="help")
     return p.parse_args(args or [])
 
@@ -316,6 +514,24 @@ def _resolve_url(parsed_url: str | None) -> str | None:
 
 def _resolve_path(parsed_path: str | None) -> str:
     return parsed_path or os.environ.get("ROBOTS_TXT_PATH") or DEFAULT_PATH
+
+
+def _resolve_intent(flag: str | None, key: str) -> str:
+    """A flag, else the config key, else `ignore`. A value that is none of
+    the three is `ignore` with a note, never a silent guess."""
+    value = flag or str(config.get(f"reliability.robots_txt.{key}", "ignore") or "ignore").strip().lower()
+    if value not in INTENTS:
+        output.info(f"reliability.robots_txt.{key}: {value!r} is not one of {', '.join(INTENTS)}; using `ignore`.")
+        return "ignore"
+    return value
+
+
+def _resolve_ai(parsed: argparse.Namespace) -> dict:
+    return {
+        ANSWERS: _resolve_intent(parsed.ai_answers, "ai_answers"),
+        TRAINING: _resolve_intent(parsed.ai_training, "ai_training"),
+        "extra": _extra_agents(config.get_list("reliability.robots_txt.ai_extra_agents", [])),
+    }
 
 
 def run(args: list[str] | None = None) -> int:
@@ -344,7 +560,7 @@ def run(args: list[str] | None = None) -> int:
     output.separator()
 
     try:
-        result = _audit(url, path, check_links, allow_disallow_all)
+        result = _audit(url, path, check_links, allow_disallow_all, _resolve_ai(parsed))
     except ValueError as e:
         # A bad input the up-front URL guard couldn't see (a configured path
         # that composes to an unusable URL): the check could not run.

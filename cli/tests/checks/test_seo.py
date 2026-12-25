@@ -258,6 +258,10 @@ def test_maybe_rewrite_different_origin_rewrites():
 # ── check_page integration (mocked HTTP) ─────────────────────────
 
 
+# A page with something to read, so the served-content floor is met.
+_BODY = "<body><main><h1>Hi</h1><p>" + "A sentence of real page content. " * 12 + "</p></main></body>"
+
+
 def _fake_fetch_ok(url):
     return (
         200,
@@ -276,7 +280,7 @@ def _fake_fetch_ok(url):
         '<meta name="twitter:title" content="t">'
         '<meta name="twitter:description" content="d">'
         '<meta name="twitter:image" content="https://example.com/og.png">'
-        '</head></html>',
+        '</head>' + _BODY + '</html>',
     )
 
 
@@ -461,7 +465,8 @@ _TAGS = (
 def _check(monkeypatch, html: str, head=lambda url: (True, "image/png")) -> dict:
     monkeypatch.setattr(seo, "_fetch", lambda url: (200, "text/html", html))
     monkeypatch.setattr(seo, "_head_ok", head)
-    return seo._check_page("http://t", "/", True, True)
+    # These are about the head: the served-content floor is off.
+    return seo._check_page("http://t", "/", True, True, min_text_chars=0)
 
 
 def test_a_page_with_no_literal_head_tag_is_read(monkeypatch):
@@ -546,7 +551,7 @@ def _local_check(monkeypatch, html: str, base: str = "http://127.0.0.1:8080") ->
     fetched: list[str] = []
     monkeypatch.setattr(seo, "_fetch", lambda url: (200, "text/html", html))
     monkeypatch.setattr(seo, "_head_ok", lambda url: (fetched.append(url), (True, "image/png"))[1])
-    assert seo._check_page(base, "/", True, True)["issues"] == []
+    assert seo._check_page(base, "/", True, True, min_text_chars=0)["issues"] == []
     return fetched
 
 
@@ -565,3 +570,89 @@ def test_a_local_run_leaves_an_image_on_another_origin_where_it_is(monkeypatch):
 
 def test_a_deployed_run_fetches_the_image_the_tag_names(monkeypatch):
     assert _local_check(monkeypatch, f"<head>{_TAGS}</head>", "https://preview.example.dev") == ["https://example.com/og.png"]
+
+
+# ── the content is in the served HTML ────────────────────────────
+
+SHELL = f"<html><head>{_TAGS}</head><body><div id='root'></div><script>window.app = 'lots of text in a script ' * 99</script><noscript>You need to enable JavaScript to run this app, which is a long enough sentence.</noscript></body></html>"
+
+
+def _content_check(monkeypatch, html: str, floor: int = seo.DEFAULT_MIN_TEXT_CHARS) -> dict:
+    monkeypatch.setattr(seo, "_fetch", lambda url: (200, "text/html", html))
+    monkeypatch.setattr(seo, "_head_ok", lambda url: (True, "image/png"))
+    return seo._check_page("http://t", "/", True, True, min_text_chars=floor)
+
+
+def test_an_app_shell_that_is_empty_until_javascript_runs_fails(monkeypatch):
+    """Scripts and the noscript fallback are not page content."""
+    result = _content_check(monkeypatch, SHELL)
+    assert result["status"] == "fail"
+    assert result["issues"] == [
+        "Served HTML carries 0 characters of visible text in the page (floor 50): the content is not in "
+        "the HTML the server sends, so a client that runs no JavaScript (most AI agents, some crawlers) "
+        "reads an empty page",
+    ]
+    assert result["content"] == {"chars": 0, "where": "the page", "h1": ""}
+
+
+def test_a_server_rendered_layout_around_an_empty_main_fails(monkeypatch):
+    """Navigation and a footer are text, but they are not the page: with a
+    `<main>`, the floor is measured inside it."""
+    chrome = "<nav>" + "Home Products Pricing Documentation Blog About Contact " * 8 + "</nav>"
+    html = f"<head>{_TAGS}</head><body>{chrome}<main><div id='app'></div></main><footer>Copyright</footer></body>"
+    result = _content_check(monkeypatch, html)
+    assert len(result["issues"]) == 1 and "0 characters of visible text in <main>" in result["issues"][0]
+
+
+def test_a_page_with_its_content_in_the_html_passes_and_reports_the_count(monkeypatch):
+    result = _content_check(monkeypatch, f"<head>{_TAGS}</head>{_BODY}")
+    assert result["issues"] == [] and result["notes"] == []
+    assert result["content"]["where"] == "<main>" and result["content"]["chars"] > 200
+    assert result["content"]["h1"] == "Hi"
+
+
+def test_text_is_measured_in_characters_so_unspaced_languages_count(monkeypatch):
+    html = f"<head>{_TAGS}</head><body><h1>見出し</h1><p>{'これは日本語の本文です。' * 20}</p></body>"
+    assert _content_check(monkeypatch, html)["issues"] == []
+
+
+def test_a_served_page_without_an_h1_is_a_note(monkeypatch):
+    html = f"<head>{_TAGS}</head><body><p>{'Plenty of words to read here. ' * 12}</p></body>"
+    result = _content_check(monkeypatch, html)
+    assert result["issues"] == [] and result["notes"] == ["No `<h1>` in the served HTML"]
+
+
+def test_a_floor_of_zero_turns_the_assertion_off(monkeypatch):
+    assert _content_check(monkeypatch, SHELL, floor=0)["issues"] == []
+
+
+def test_a_response_that_is_not_html_is_not_measured(monkeypatch):
+    monkeypatch.setattr(seo, "_fetch", lambda url: (200, "application/pdf", "%PDF"))
+    monkeypatch.setattr(seo, "_head_ok", lambda url: (True, "image/png"))
+    result = seo._check_page("http://t", "/doc.pdf", False, False)
+    assert result["content"] is None
+    assert not any("Served HTML" in issue for issue in result["issues"])
+
+
+def test_the_floor_comes_from_the_flag_then_the_environment_then_the_config(monkeypatch, isolated_cwd, write_config, capsys):
+    monkeypatch.delenv("SEO_MIN_TEXT_CHARS", raising=False)
+    assert seo._resolve_min_text_chars(None) == 50
+    write_config("reliability:\n  seo:\n    min_text_chars: 120\n")
+    assert seo._resolve_min_text_chars(None) == 120
+    monkeypatch.setenv("SEO_MIN_TEXT_CHARS", "75")
+    assert seo._resolve_min_text_chars(None) == 75
+    assert seo._resolve_min_text_chars(0) == 0
+    monkeypatch.setenv("SEO_MIN_TEXT_CHARS", "lots")
+    assert seo._resolve_min_text_chars(None) == 50
+    assert "'lots' is not a whole number" in capsys.readouterr().out
+
+
+def test_run_fails_an_app_shell_and_the_report_says_what_was_served(monkeypatch, isolated_cwd):
+    monkeypatch.delenv("SEO_MIN_TEXT_CHARS", raising=False)
+    monkeypatch.setattr(seo, "_fetch", lambda url: (200, "text/html", SHELL))
+    monkeypatch.setattr(seo, "_head_ok", lambda url: (True, "image/png"))
+    assert seo.run(["--url", "https://example.com"]) == 1
+    report = seo.REPORT_MD.read_text()
+    assert "- ❌ Served HTML carries 0 characters of visible text in the page (floor 50)" in report
+    assert "**Served text:** 0 characters in the page (no JavaScript run)" in report
+    assert seo.run(["--url", "https://example.com", "--min-text-chars", "0"]) == 0

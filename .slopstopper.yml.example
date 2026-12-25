@@ -380,6 +380,14 @@ api:
 
 # ── Core Web Vitals (Lighthouse CI) ──────────────────────────────────
 reliability:
+  # ── SEO metatag check ───────────────────────────────────────────
+  seo:
+    # Visible text a page must carry in the HTML the server sends, in
+    # non-space characters, measured inside <main> when the page has
+    # one. A page that is empty until JavaScript runs fails: a client
+    # that runs no scripts (most AI agents, link previews) reads nothing.
+    # 0 turns the assertion off.
+    min_text_chars: 50
   cwv:
     # Upload the full Lighthouse report (screenshots, page content) to
     # Google's temporary public storage and link it from the report.
@@ -422,6 +430,15 @@ reliability:
     allow_disallow_all: false
     # HEAD-verify the Sitemap: URLs resolve (non-4xx/5xx).
     check_links: false
+    # What the site intends for AI agents. The report always lists which
+    # known agents the file disallows; these decide whether that fails.
+    # allow: fail when one is disallowed. block: fail when one is not.
+    # ignore: report only. A CDN can add a block the repo never sees, so
+    # the run against the deployed site is the one that catches it.
+    ai_answers: ignore      # search indexes and assistants fetching for a person
+    ai_training: ignore     # crawlers collecting training data
+    # More user agents to assess: Name (answers) or Name:training.
+    ai_extra_agents: []
 
   # ── sitemap.xml completeness + drift check ─────────────────────────
   # `reliability:sitemap` crawls the site from `/` and cross-checks the

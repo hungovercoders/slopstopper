@@ -349,7 +349,8 @@ on:
   cmds:
     - slopstopper run reliability:seo -- {{.CLI_ARGS}}
   # Env: SEO_TEST_URL, SEO_PAGES (csv, default /),
-  #      SEO_REQUIRE_OG_IMAGE, SEO_VERIFY_OG_IMAGE</code></pre></div>
+  #      SEO_REQUIRE_OG_IMAGE, SEO_VERIFY_OG_IMAGE, SEO_MIN_TEXT_CHARS
+  # Config: reliability.seo.min_text_chars</code></pre></div>
                         <a class="details__source" href="https://github.com/hungovercoders/slopstopper/blob/main/cli/slopstopper/checks/seo.py" rel="noopener noreferrer">View check script →</a>
                         <br>
                         <a class="details__source" href="https://github.com/hungovercoders/slopstopper/blob/main/.github/workflows/ss-reliability-seo-check.yml" rel="noopener noreferrer">View workflow →</a>
@@ -391,7 +392,7 @@ on:
   cmds:
     - slopstopper run reliability:robots-txt -- {{.CLI_ARGS}}
   # Env: ROBOTS_TXT_TEST_URL, ROBOTS_TXT_PATH (default /robots.txt)
-  # Config: reliability.robots_txt.{allow_disallow_all, check_links}</code></pre></div>
+  # Config: reliability.robots_txt.{allow_disallow_all, check_links, ai_answers, ai_training, ai_extra_agents}</code></pre></div>
                         <a class="details__source" href="https://github.com/hungovercoders/slopstopper/blob/main/cli/slopstopper/checks/robots_txt.py" rel="noopener noreferrer">View check script →</a>
                         <br>
                         <a class="details__source" href="https://github.com/hungovercoders/slopstopper/blob/main/.github/workflows/ss-reliability-robots-txt-check.yml" rel="noopener noreferrer">View workflow →</a>

@@ -36,6 +36,13 @@ The head is everything before the first element that belongs in the body, so a p
 
 OpenGraph and Twitter tags are found under `property=` or `name=`; pages write either and the crawlers read either.
 
+**Content in the served HTML**
+
+- The page's visible text, as the server sends it, reaches `min_text_chars` (50 non-space characters, about a sentence: the floor separates a page with nothing to read from a page, and a short page passes). Scripts, styles, templates and the `<noscript>` fallback are not text. On a page with a `<main>` element the text is measured inside it, so a server-rendered header and footer around an empty `<main>` does not pass.
+- An `<h1>` is present in the served HTML (a note when it is not).
+
+The browser checks (smoke, accessibility, E2E) run scripts, so a page that is empty until JavaScript runs passes all of them. A client that runs none reads the empty shell: most AI agents, link-preview fetchers and some crawlers. This is the one assertion in the suite about what such a client gets. A page that is an app by design, with nothing to read, stays out of `pages.seo`, or the floor is lowered.
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -44,6 +51,7 @@ OpenGraph and Twitter tags are found under `property=` or `name=`; pages write e
 | `SEO_PAGES` | `/` | Comma-separated paths, e.g. `/,/features.html,/tools.html` |
 | `SEO_REQUIRE_OG_IMAGE` | `1` | `0` to skip OG/Twitter image presence assertions |
 | `SEO_VERIFY_OG_IMAGE` | `1` | `0` to skip the HEAD reachability check on the image URL |
+| `SEO_MIN_TEXT_CHARS` / `reliability.seo.min_text_chars` | `50` | Visible text a served page must carry, in non-space characters (`--min-text-chars`); `0` turns the assertion off |
 
 ## Running it
 

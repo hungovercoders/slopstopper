@@ -78,6 +78,7 @@
   <li>The body is non-empty</li>
   <li>The <code>User-agent: *</code> group has no blanket <code>Disallow: /</code> (or <code>/*</code> or <code>*</code>, which crawlers read the same way), unless <code>allow_disallow_all</code> says otherwise</li>
   <li>At least one <code>Sitemap:</code> directive is present</li>
+  <li>The AI agents are let in, or kept out, as <code>ai_answers</code> and <code>ai_training</code> say (only once you set them; see <a href="#ai-agents">AI agents</a>)</li>
 </ul>
 <p><strong>Advisory (notes only):</strong></p>
 <ul>
@@ -95,9 +96,29 @@
     <tr><td><code>ROBOTS_TXT_PATH</code></td><td><code>/robots.txt</code></td><td>Path to the file</td></tr>
     <tr><td><code>reliability.robots_txt.allow_disallow_all</code></td><td><code>false</code></td><td>Permit a blanket <code>Disallow: /</code> (<code>--allow-disallow-all</code>)</td></tr>
     <tr><td><code>reliability.robots_txt.check_links</code></td><td><code>false</code></td><td>HEAD-verify Sitemap: URLs resolve (<code>--check-links</code>)</td></tr>
+    <tr><td><code>reliability.robots_txt.ai_answers</code></td><td><code>ignore</code></td><td><code>allow</code>, <code>block</code> or <code>ignore</code> for the agents that fetch a page to answer a question (<code>--ai-answers</code>)</td></tr>
+    <tr><td><code>reliability.robots_txt.ai_training</code></td><td><code>ignore</code></td><td><code>allow</code>, <code>block</code> or <code>ignore</code> for the crawlers that collect training data (<code>--ai-training</code>)</td></tr>
+    <tr><td><code>reliability.robots_txt.ai_extra_agents</code></td><td><code>[]</code></td><td>More user agents to assess: <code>Name</code> (answers) or <code>Name:training</code></td></tr>
   </tbody>
 </table></div>
 <p>A <code>require_llms</code> key is ignored with a note.</p>
+<h2 id="ai-agents">AI agents</h2>
+<p>A <code>robots.txt</code> can shut out the AI agents by name while <code>User-agent: *</code> stays open, and a CDN can add such a block with no change in your repo: Cloudflare's managed <code>robots.txt</code> prepends one when its AI policies are set to block. Nothing errors. The site stops appearing in AI answers, or keeps feeding training crawlers you meant to turn away.</p>
+<p>The report always carries a table of the known AI agents, whether this file disallows each from the whole site, and which <code>User-agent</code> group decided it:</p>
+<div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
+  <thead><tr><th>Fetches for</th><th>Agents assessed</th></tr></thead>
+  <tbody>
+    <tr><td>answers (an AI search index, or an assistant fetching for a person)</td><td><code>OAI-SearchBot</code>, <code>ChatGPT-User</code>, <code>Claude-SearchBot</code>, <code>Claude-User</code>, <code>PerplexityBot</code>, <code>Perplexity-User</code></td></tr>
+    <tr><td>training (data a model is trained on)</td><td><code>GPTBot</code>, <code>ClaudeBot</code>, <code>Google-Extended</code>, <code>Applebot-Extended</code>, <code>CCBot</code>, <code>meta-externalagent</code>, <code>Bytespider</code>, <code>Amazonbot</code></td></tr>
+  </tbody>
+</table></div>
+<p>The table fails nothing until you say what you intend. The two uses are separate switches because a site can want one and not the other:</p>
+<div class="codeblock codeblock--yaml" tabindex="0"><pre><code>reliability:
+  robots_txt:
+    ai_answers: allow     # fail when a search or assistant agent is disallowed
+    ai_training: block    # fail when a training crawler is not disallowed</code></pre></div>
+<p>An agent counts as disallowed when the group it obeys (the one that names it, else <code>User-agent: *</code>) has a <code>Disallow</code> matching every path and no <code>Allow</code> that does. The list of names goes out of date: add to it with <code>ai_extra_agents</code>, and read an agent that is not in the table as not assessed. A <code>Content-Signal:</code> line under <code>User-agent: *</code> is shown beside the table, and one that contradicts your setting is a note. It is not a standard directive, so it never fails the check.</p>
+<p>Run the check against the deployed site to see what a CDN adds: a pull request's run reads the file from the local build. <code>robots.txt</code> is a request, not a barrier. Keeping a crawler out for certain takes a block at the CDN or the server.</p>
 <h2 id="running-it">Running it</h2>
 <div class="codeblock codeblock--sh" data-copyable><pre><code># Audit a deployed site
 task ss:reliability:robots-txt -- https://your-site.example.com

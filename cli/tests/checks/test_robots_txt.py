@@ -307,3 +307,142 @@ def test_run_rejects_unsafe_url_scheme(monkeypatch, isolated_cwd, capsys):
     rc = robots_txt.run(["--url", "file:///etc/passwd"])
     assert rc == 2
     assert "refuses scheme 'file'" in capsys.readouterr().out
+
+
+# ── AI agents ────────────────────────────────────────────────────
+
+SITEMAP = "Sitemap: https://e.com/sitemap.xml\n"
+OPEN = "User-agent: *\nAllow: /\n\n" + SITEMAP
+# What a CDN's managed robots.txt prepends when its AI policies block.
+MANAGED = (
+    "User-Agent: *\nContent-signal: search=yes, ai-train=no, use=reference\nAllow: /\n\n"
+    "User-agent: GPTBot\nDisallow: /\n\n"
+    "User-agent: ClaudeBot\nDisallow: /\n\n"
+    "User-agent: *\nDisallow: /private/\n\n" + SITEMAP
+)
+
+
+def _rows(body: str, extra=()) -> dict[str, dict]:
+    return {row["agent"]: row for row in robots_txt._assess_agents(body, list(extra))}
+
+
+def test_groups_split_on_a_user_agent_line_that_follows_a_rule():
+    body = "User-agent: a\nUser-agent: b\nDisallow: /x\nUser-agent: c\nAllow: /\n"
+    assert robots_txt._groups(body) == [
+        (["a", "b"], [("disallow", "/x")]),
+        (["c"], [("allow", "/")]),
+    ]
+
+
+def test_an_open_file_lets_every_known_agent_in():
+    rows = _rows(OPEN)
+    assert len(rows) == len(robots_txt.AI_AGENTS)
+    assert not any(row["blocked"] for row in rows.values())
+    assert {row["decided_by"] for row in rows.values()} == {"User-agent: *"}
+
+
+def test_an_agent_named_in_its_own_group_obeys_that_group_not_the_wildcard():
+    rows = _rows(MANAGED)
+    assert rows["GPTBot"] == {"agent": "GPTBot", "use": "training", "blocked": True, "decided_by": "User-agent: GPTBot"}
+    assert rows["ClaudeBot"]["blocked"] is True
+    assert rows["Claude-User"] == {"agent": "Claude-User", "use": "answers", "blocked": False, "decided_by": "User-agent: *"}
+
+
+def test_agent_names_compare_without_case():
+    assert _rows("user-agent: gptbot\ndisallow: /\n")["GPTBot"]["blocked"] is True
+
+
+def test_a_wildcard_disallow_shuts_out_every_agent_without_its_own_group():
+    rows = _rows("User-agent: *\nDisallow: /\n\nUser-agent: GPTBot\nAllow: /\n")
+    assert rows["GPTBot"]["blocked"] is False
+    assert rows["ClaudeBot"]["blocked"] is True
+
+
+def test_a_file_with_no_group_for_an_agent_has_no_rule_and_lets_it_in():
+    rows = _rows("User-agent: Googlebot\nDisallow: /\n")
+    assert rows["GPTBot"] == {"agent": "GPTBot", "use": "training", "blocked": False, "decided_by": "no rule"}
+
+
+@pytest.mark.parametrize("rules, blocked", [
+    ("Disallow: /\n", True),
+    ("Disallow: /*\n", True),
+    ("Disallow: /\nAllow: /\n", False),          # an equally specific Allow wins
+    ("Disallow: /\nAllow: /public/\n", True),    # most of the site is still shut
+    ("Disallow: /private/\n", False),
+    ("Disallow:\n", False),
+])
+def test_what_counts_as_shut_out(rules, blocked):
+    assert _rows("User-agent: GPTBot\n" + rules)["GPTBot"]["blocked"] is blocked
+
+
+def test_groups_that_name_the_same_agent_twice_are_merged():
+    body = "User-agent: GPTBot\nDisallow: /a\n\nUser-agent: GPTBot\nDisallow: /\n"
+    assert _rows(body)["GPTBot"]["blocked"] is True
+
+
+def test_extra_agents_are_assessed_and_default_to_answers():
+    extra = robots_txt._extra_agents(["MyBot", "Scraper:training", " ", "gptbot"])
+    assert extra == [("MyBot", "answers"), ("Scraper", "training"), ("gptbot", "answers")]
+    rows = _rows("User-agent: MyBot\nDisallow: /\n", extra)
+    assert rows["MyBot"]["blocked"] is True and rows["Scraper"]["use"] == "training"
+    assert "gptbot" not in rows, "a listed agent is not assessed twice"
+
+
+def _validate(body: str, **ai):
+    return robots_txt._validate_body(200, "text/plain", body, False, ai)
+
+
+def test_blocked_agents_fail_nothing_until_the_config_states_an_intent():
+    issues, notes, parsed = _validate(MANAGED)
+    assert issues == [] and notes == []
+    assert parsed["content_signal"] == {"search": "yes", "ai-train": "no", "use": "reference"}
+
+
+def test_allow_fails_on_an_agent_that_is_shut_out():
+    issues, _, _ = _validate(MANAGED, training="allow", answers="allow")
+    assert issues == [
+        "2 AI training agent(s) are disallowed from the whole site (GPTBot, ClaudeBot), "
+        "but reliability.robots_txt.ai_training is `allow`",
+    ]
+
+
+def test_block_fails_on_an_agent_that_is_let_in():
+    issues, _, _ = _validate(MANAGED, training="block")
+    assert len(issues) == 1
+    assert issues[0].startswith("6 AI training agent(s) are not disallowed (Google-Extended, ")
+    assert "GPTBot" not in issues[0]
+    assert _validate(MANAGED, answers="block")[0][0].startswith("6 AI answers agent(s) are not disallowed")
+
+
+def test_a_content_signal_that_contradicts_the_intent_is_a_note():
+    _, notes, _ = _validate(MANAGED, training="allow")
+    assert notes == ["`Content-Signal: ai-train=no` says the opposite of reliability.robots_txt.ai_training: `allow`"]
+    assert _validate(MANAGED, training="block")[1] == []
+
+
+def test_the_report_always_carries_the_agent_table(monkeypatch, isolated_cwd):
+    monkeypatch.setattr(robots_txt, "_fetch", lambda url: (200, "text/plain", MANAGED))
+    assert robots_txt.run(["--url", "https://e.com"]) == 0
+    report = robots_txt.REPORT_MD.read_text()
+    assert "## AI agents" in report
+    assert "2 of 14 known AI agents are disallowed from the whole site" in report
+    assert "| `GPTBot` | training | 🚫 disallowed | `User-agent: GPTBot` |" in report
+    assert "| `Claude-User` | answers | ✅ allowed | `User-agent: *` |" in report
+    assert "**Content-Signal (`User-agent: *`):** search=yes, ai-train=no, use=reference" in report
+
+
+def test_the_intent_comes_from_the_flag_then_the_config(monkeypatch, isolated_cwd, write_config, capsys):
+    monkeypatch.setattr(robots_txt, "_fetch", lambda url: (200, "text/plain", MANAGED))
+    write_config("reliability:\n  robots_txt:\n    ai_training: allow\n    ai_extra_agents: [MyBot]\n")
+    assert robots_txt.run(["--url", "https://e.com"]) == 1
+    assert "- ❌ 2 AI training agent(s) are disallowed" in robots_txt.REPORT_MD.read_text()
+    assert "| `MyBot` | answers |" in robots_txt.REPORT_MD.read_text()
+    assert robots_txt.run(["--url", "https://e.com", "--ai-training", "ignore"]) == 0
+    assert "2 of 15 known AI agents are disallowed: GPTBot, ClaudeBot" in capsys.readouterr().out
+
+
+def test_an_intent_that_is_not_one_of_the_three_is_ignored_with_a_note(monkeypatch, isolated_cwd, write_config, capsys):
+    monkeypatch.setattr(robots_txt, "_fetch", lambda url: (200, "text/plain", MANAGED))
+    write_config("reliability:\n  robots_txt:\n    ai_training: yes-please\n")
+    assert robots_txt.run(["--url", "https://e.com"]) == 0
+    assert "'yes-please' is not one of allow, block, ignore" in capsys.readouterr().out

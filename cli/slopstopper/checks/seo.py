@@ -10,10 +10,17 @@ and SEO indexers rely on. It complements `reliability:cwv`, because
 Lighthouse's SEO category covers core SEO but does not flag missing
 OpenGraph or Twitter tags.
 
+It also asserts the page's content is in the HTML the server sends. The
+browser checks run scripts, so a page that is empty until JavaScript
+runs passes them, while a client that runs none (most AI agents, some
+crawlers, every link-preview fetcher) reads an empty shell. The visible
+text of the served HTML, measured inside `<main>` when the page has one,
+must reach `min_text_chars`.
+
 CLI surface:
   slopstopper run reliability:seo -- --url URL [--pages /,/blog]
         [--no-require-og-image] [--no-verify-og-image]
-        [--og-image-base http://localhost:8080]
+        [--og-image-base http://localhost:8080] [--min-text-chars N]
 
 Stdlib-only (urllib + HTMLParser). Writes
 .ss/reports/seo/seo-metatags-report.{md,json}.
@@ -26,10 +33,12 @@ Configuration (.slopstopper.yml, all optional):
       coverage:
         pr: changed     # see slopstopper.discovery for the resolution order
         main: sitemap
+      seo:
+        min_text_chars: 50    # served text a page must carry; 0 turns it off
 
 Env-var equivalents the CLI also honours (precedence: flag > env > config > "/"):
   SEO_TEST_URL, SEO_PAGES, SEO_REQUIRE_OG_IMAGE, SEO_VERIFY_OG_IMAGE,
-  SEO_OG_IMAGE_BASE.
+  SEO_OG_IMAGE_BASE, SEO_MIN_TEXT_CHARS.
 
 See .slopstopper.yml.example for the canonical schema.
 
@@ -50,13 +59,19 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Optional
 
-from slopstopper import discovery, output
-from slopstopper.checks import _http, _report
+from slopstopper import config, discovery, output
+from slopstopper.checks import _http, _pagetext, _report
 from slopstopper.checks._contract import refuse_unsafe_url
 
 REPORT_DIR = Path(".ss/reports/seo")
 REPORT_MD = REPORT_DIR / "seo-metatags-report.md"
 USER_AGENT = "SlopStopper-SEO-Check/1.0"
+# Non-space characters of visible text a served page must carry: about a
+# sentence. Low on purpose: it separates a page with nothing to read (an
+# empty shell, a "Loading…") from a page, and passes a short one.
+# Characters, not words, so a language written without spaces between
+# words is measured the same way.
+DEFAULT_MIN_TEXT_CHARS = 50
 
 # Consumed by `slopstopper emit reliability:seo --target pr-comment`.
 # Discriminator `🔎 SEO` matches both the pre-flip JS heading
@@ -340,12 +355,31 @@ def _verify_images(
     return og_check
 
 
+def _validate_served_content(body: str, min_text_chars: int, issues: list[str], notes: list[str]) -> dict:
+    """Is the page's content in the HTML itself? Returns `{chars, where, h1}`
+    for the report: the count that was measured and where."""
+    found = _pagetext.visible_text(body)
+    in_main = found["main_chars"] is not None
+    chars = found["main_chars"] if in_main else found["chars"]
+    where = "<main>" if in_main else "the page"
+    if min_text_chars > 0 and chars < min_text_chars:
+        issues.append(
+            f"Served HTML carries {chars} characters of visible text in {where} (floor {min_text_chars}): "
+            "the content is not in the HTML the server sends, so a client that runs no JavaScript "
+            "(most AI agents, some crawlers) reads an empty page"
+        )
+    if not found["h1"]:
+        notes.append("No `<h1>` in the served HTML")
+    return {"chars": chars, "where": where, "h1": found["h1"]}
+
+
 def _check_page(
     base: str,
     path: str,
     require_og_image: bool,
     verify_og_image: bool,
     og_image_base: Optional[str] = None,
+    min_text_chars: int = DEFAULT_MIN_TEXT_CHARS,
 ) -> dict:
     page_url = urllib.parse.urljoin(base.rstrip("/") + "/", path.lstrip("/"))
     issues: list[str] = []
@@ -373,6 +407,7 @@ def _check_page(
     _validate_open_graph_tags(tags, issues, require_og_image)
     _validate_twitter_tags(tags, issues, notes, require_og_image)
     _validate_urls(tags, issues, notes)
+    content = _validate_served_content(body, min_text_chars, issues, notes) if "text/html" in ctype.lower() else None
 
     image_check: Optional[dict] = None
     if verify_og_image:
@@ -385,6 +420,7 @@ def _check_page(
         "notes": notes,
         "tags": tags,
         "image_check": image_check,
+        "content": content,
     }
 
 
@@ -430,6 +466,10 @@ def _append_page_markdown(lines: list[str], result: dict) -> None:
         _append_issues(lines, result["issues"])
     if result.get("notes"):
         _append_notes(lines, result["notes"])
+    if result.get("content"):
+        content = result["content"]
+        lines.append(f"**Served text:** {content['chars']} characters in {content['where']} (no JavaScript run)")
+        lines.append("")
     if result.get("tags"):
         _append_tags(lines, result["tags"])
     if result.get("image_check"):
@@ -460,6 +500,12 @@ def _build_markdown_report(results: list[dict], base: str, overall_pass: bool) -
         "- **Not an absolute http(s) URL** → write `og:url`, `og:image` and `twitter:image` in full (`https://your-site/og.png`). A share crawler has no page to resolve `og.png` against."
     )
     lines.append("- **Title / description too long** → trim to keep search-result snippets readable.")
+    lines.append(
+        "- **Served HTML carries too little text** → the page is built in the browser. Render its content on "
+        "the server or at build time (static generation, server-side rendering, prerendering), so the HTML "
+        "holds it. A page that is an app by design, with nothing to read: leave it out of `pages.seo`, or "
+        "lower `reliability.seo.min_text_chars` (0 turns the floor off)."
+    )
     lines.append("")
     return "\n".join(lines) + "\n"
 
@@ -516,8 +562,27 @@ def _parse_args(args: list[str] | None) -> argparse.Namespace:
         default=None,
         help="Rewrite og:image origin to this base before HEAD",
     )
+    p.add_argument(
+        "--min-text-chars",
+        type=int,
+        default=None,
+        help=f"Visible text a served page must carry, in characters (default {DEFAULT_MIN_TEXT_CHARS}; 0 turns it off)",
+    )
     p.add_argument("--help", "-h", action="help")
     return p.parse_args(args or [])
+
+
+def _resolve_min_text_chars(flag: int | None) -> int:
+    """Flag, then SEO_MIN_TEXT_CHARS, then `reliability.seo.min_text_chars`,
+    then the default. A value that is not a whole number is the default."""
+    if flag is not None:
+        return max(0, flag)
+    raw = os.environ.get("SEO_MIN_TEXT_CHARS", "").strip() or config.get("reliability.seo.min_text_chars")
+    try:
+        return max(0, int(str(raw).strip())) if raw is not None else DEFAULT_MIN_TEXT_CHARS
+    except ValueError:
+        output.info(f"reliability.seo.min_text_chars: {raw!r} is not a whole number; using {DEFAULT_MIN_TEXT_CHARS}.")
+        return DEFAULT_MIN_TEXT_CHARS
 
 
 def _env_enabled(name: str) -> bool:
@@ -567,6 +632,7 @@ def run(args: list[str] | None = None) -> int:
     verify_og_image = not parsed.no_verify_og_image and _env_enabled("SEO_VERIFY_OG_IMAGE")
     og_image_base = parsed.og_image_base or os.environ.get("SEO_OG_IMAGE_BASE", "").strip() or None
     pages = _resolve_pages(parsed.pages)
+    min_text_chars = _resolve_min_text_chars(parsed.min_text_chars)
 
     output.status("🔎", f"SEO metatag audit against: {url}")
     output._emit(f"   Pages: {', '.join(pages)}")
@@ -576,7 +642,7 @@ def run(args: list[str] | None = None) -> int:
 
     try:
         results = [
-            _check_page(url, p, require_og_image, verify_og_image, og_image_base) for p in pages
+            _check_page(url, p, require_og_image, verify_og_image, og_image_base, min_text_chars) for p in pages
         ]
     except ValueError as e:
         # A bad input the up-front URL guard couldn't see (a configured path

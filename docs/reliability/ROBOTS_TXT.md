@@ -12,6 +12,7 @@ The check fetches `/robots.txt` and asserts it is present and does not sabotage 
 - The body is non-empty
 - The `User-agent: *` group has no blanket `Disallow: /` (or `/*` or `*`, which crawlers read the same way), unless `allow_disallow_all` says otherwise
 - At least one `Sitemap:` directive is present
+- The AI agents are let in, or kept out, as `ai_answers` and `ai_training` say (only once you set them; see [AI agents](#ai-agents))
 
 **Advisory (notes only):**
 
@@ -31,8 +32,35 @@ Read from environment variables or `.slopstopper.yml`'s `reliability.robots_txt`
 | `ROBOTS_TXT_PATH` | `/robots.txt` | Path to the file |
 | `reliability.robots_txt.allow_disallow_all` | `false` | Permit a blanket `Disallow: /` (`--allow-disallow-all`) |
 | `reliability.robots_txt.check_links` | `false` | HEAD-verify Sitemap: URLs resolve (`--check-links`) |
+| `reliability.robots_txt.ai_answers` | `ignore` | `allow`, `block` or `ignore` for the agents that fetch a page to answer a question (`--ai-answers`) |
+| `reliability.robots_txt.ai_training` | `ignore` | `allow`, `block` or `ignore` for the crawlers that collect training data (`--ai-training`) |
+| `reliability.robots_txt.ai_extra_agents` | `[]` | More user agents to assess: `Name` (answers) or `Name:training` |
 
 A `require_llms` key is ignored with a note.
+
+## AI agents
+
+A `robots.txt` can shut out the AI agents by name while `User-agent: *` stays open, and a CDN can add such a block with no change in your repo: Cloudflare's managed `robots.txt` prepends one when its AI policies are set to block. Nothing errors. The site stops appearing in AI answers, or keeps feeding training crawlers you meant to turn away.
+
+The report always carries a table of the known AI agents, whether this file disallows each from the whole site, and which `User-agent` group decided it:
+
+| Fetches for | Agents assessed |
+| --- | --- |
+| answers (an AI search index, or an assistant fetching for a person) | `OAI-SearchBot`, `ChatGPT-User`, `Claude-SearchBot`, `Claude-User`, `PerplexityBot`, `Perplexity-User` |
+| training (data a model is trained on) | `GPTBot`, `ClaudeBot`, `Google-Extended`, `Applebot-Extended`, `CCBot`, `meta-externalagent`, `Bytespider`, `Amazonbot` |
+
+The table fails nothing until you say what you intend. The two uses are separate switches because a site can want one and not the other:
+
+```yaml
+reliability:
+  robots_txt:
+    ai_answers: allow     # fail when a search or assistant agent is disallowed
+    ai_training: block    # fail when a training crawler is not disallowed
+```
+
+An agent counts as disallowed when the group it obeys (the one that names it, else `User-agent: *`) has a `Disallow` matching every path and no `Allow` that does. The list of names goes out of date: add to it with `ai_extra_agents`, and read an agent that is not in the table as not assessed. A `Content-Signal:` line under `User-agent: *` is shown beside the table, and one that contradicts your setting is a note. It is not a standard directive, so it never fails the check.
+
+Run the check against the deployed site to see what a CDN adds: a pull request's run reads the file from the local build. `robots.txt` is a request, not a barrier. Keeping a crawler out for certain takes a block at the CDN or the server.
 
 ## Running it
 

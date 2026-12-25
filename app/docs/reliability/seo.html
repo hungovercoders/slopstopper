@@ -100,6 +100,12 @@
   <li><code>twitter:image</code> (same toggle as <code>og:image</code>). It must be an absolute URL, and where it names a different file from <code>og:image</code> it is fetched and verified the same way.</li>
 </ul>
 <p>OpenGraph and Twitter tags are found under <code>property=</code> or <code>name=</code>; pages write either and the crawlers read either.</p>
+<p><strong>Content in the served HTML</strong></p>
+<ul>
+  <li>The page's visible text, as the server sends it, reaches <code>min_text_chars</code> (50 non-space characters, about a sentence: the floor separates a page with nothing to read from a page, and a short page passes). Scripts, styles, templates and the <code>&lt;noscript&gt;</code> fallback are not text. On a page with a <code>&lt;main&gt;</code> element the text is measured inside it, so a server-rendered header and footer around an empty <code>&lt;main&gt;</code> does not pass.</li>
+  <li>An <code>&lt;h1&gt;</code> is present in the served HTML (a note when it is not).</li>
+</ul>
+<p>The browser checks (smoke, accessibility, E2E) run scripts, so a page that is empty until JavaScript runs passes all of them. A client that runs none reads the empty shell: most AI agents, link-preview fetchers and some crawlers. This is the one assertion in the suite about what such a client gets. A page that is an app by design, with nothing to read, stays out of <code>pages.seo</code>, or the floor is lowered.</p>
 <h2 id="configuration">Configuration</h2>
 <div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
   <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
@@ -108,6 +114,7 @@
     <tr><td><code>SEO_PAGES</code></td><td><code>/</code></td><td>Comma-separated paths, e.g. <code>/,/features.html,/tools.html</code></td></tr>
     <tr><td><code>SEO_REQUIRE_OG_IMAGE</code></td><td><code>1</code></td><td><code>0</code> to skip OG/Twitter image presence assertions</td></tr>
     <tr><td><code>SEO_VERIFY_OG_IMAGE</code></td><td><code>1</code></td><td><code>0</code> to skip the HEAD reachability check on the image URL</td></tr>
+    <tr><td><code>SEO_MIN_TEXT_CHARS</code> / <code>reliability.seo.min_text_chars</code></td><td><code>50</code></td><td>Visible text a served page must carry, in non-space characters (<code>--min-text-chars</code>); <code>0</code> turns the assertion off</td></tr>
   </tbody>
 </table></div>
 <h2 id="running-it">Running it</h2>
