@@ -223,7 +223,7 @@ def sync_pages(found: list[Lesson], check: bool) -> int:
         else:
             print(f"✓ {rel}")
     for stray in sorted(OUT.glob("*")) if OUT.exists() else []:
-        # `page.html.md` is the page's markdown twin, kept by scripts/sitemarkdown.py.
+        # `page.html.md` is the page's markdown twin, kept by `slopstopper markdown build`.
         if stray.name not in wanted and stray.name.removesuffix(".md") not in wanted:
             print(f"✗ {stray.relative_to(ROOT)} has no lesson; delete it")
             problems += 1

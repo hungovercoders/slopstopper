@@ -370,7 +370,8 @@ def _build_markdown_report(report: dict) -> str:
         "- **No markdown version** → pick one route. Behind Cloudflare: turn on **Markdown for Agents** "
         "(AI Crawl Control), which answers `Accept: text/markdown` at the edge with no build change. "
         "A static build: write a `.md` beside each page, or name one in the head with "
-        '`<link rel="alternate" type="text/markdown" href="…">`. See '
+        '`<link rel="alternate" type="text/markdown" href="…">`; `slopstopper markdown build <dir>` '
+        "does both for a directory of HTML pages. See "
         "[docs/reliability/AGENT_MARKDOWN.md](../../../docs/reliability/AGENT_MARKDOWN.md).",
         "- **Does not contain the page's heading / carries too little** → the markdown is not this page: a "
         "single-page app's fallback answering every path, a stale twin, or a conversion of an empty shell. "

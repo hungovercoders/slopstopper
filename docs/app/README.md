@@ -125,12 +125,13 @@ landmarks unique for the accessibility audit.
 Every page has a markdown twin beside it at its own URL plus `.md`
 (`app/features.html.md`; `/index.html.md` for `/`) and names it in its
 head with `<link rel="alternate" type="text/markdown">`, so an AI agent
-can read the page without its chrome. `scripts/sitemarkdown.py`
-(`task contributing:site:markdown`) writes each twin from the page's
-`<main>`: one converter for the hand-written and the generated pages,
-with links made absolute and decoration (inline SVG, buttons, anything
-`aria-hidden`) dropped. The twins are committed and never edited by
-hand; `cli/tests/test_site_markdown.py` fails while one is stale, and
+can read the page without its chrome. `task contributing:site:markdown`
+runs `slopstopper markdown build app`, the command an adopter uses, which
+writes each twin from the page's `<main>`: one converter for the
+hand-written and the generated pages, with links made absolute and
+decoration (inline SVG, buttons, anything `aria-hidden`) dropped. The
+twins are committed and never edited by hand;
+`cli/tests/test_site_markdown.py` fails while one is stale, and
 `ss:reliability:agent-markdown` audits them with `require: true`
 ([AGENT_MARKDOWN.md](../reliability/AGENT_MARKDOWN.md)).
 

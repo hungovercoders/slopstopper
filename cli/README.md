@@ -47,6 +47,7 @@ slopstopper profile {list, show, expand <n>, disabled, detect} [--json]   # proj
 slopstopper cloudflare preview-url <sha>       # a commit's Workers Builds preview URL, from Cloudflare's PR comment on stdin
 slopstopper demo [--out <dir>] [--force] [--json]   # write a small demo repo that two checks fail on, to try the suite
 slopstopper ruleset [--check] [--apply] [--source {actions,any}] [--json]   # a GitHub ruleset that requires the installed checks before a merge
+slopstopper markdown build <dir> [--check] [--base-url <url>] [--no-link] [--exclude <glob>]   # a markdown twin beside every .html page, for AI agents
 slopstopper install [<dir>] [--profile <n>] [--no-task] [--no-skills] [--no-hooks] [--no-topic] [--only skills]   # write the suite (or just the skills) into a repo from this CLI's own wheel
 slopstopper --quiet …                          # suppress decorative output (CI logs)
 ```
@@ -83,6 +84,7 @@ This workflow is slopstopper-internal. It is **not** part of the distributed `ss
 - `slopstopper/profiles.py` holds the project-shape profiles. It resolves which workflows a repo carries with `(profile.disables − workflows.enabled) ∪ workflows.disabled` (explicit `workflows.disabled` wins if the same workflow is listed in both), plus the check → workflow map. `slopstopper install` resolves the workflow set through it, so it is the only implementation
 - `slopstopper/suite.py` names every file the suite ships (workflows, actions, shims, seeds, hook, skills); `hatch_build.py` copies them from the repository root into the sdist and the wheel under `slopstopper/data/suite/`, and an editable install reads the checkout
 - `slopstopper/ruleset.py` is `slopstopper ruleset`: it reads the installed workflows' job names and writes, compares or applies the ruleset that requires them
+- `slopstopper/markdown.py` is `slopstopper markdown build`: it converts each page's content element to markdown, writes it at `<page>.html.md` and adds the `<link rel="alternate">` that names it
 - `slopstopper/installer.py` is `slopstopper install`: it writes that suite into a repo, seeds the mise pin with its own version when there is none, and refreshes slopstopper-owned files on a re-run
 - `slopstopper/checks/` holds one module per check; the registry is in `__init__.py`
 - `slopstopper/data/` holds the bundled Playwright specs, lighthouserc dev/prod, server.js and `profiles.json`

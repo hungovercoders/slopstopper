@@ -72,7 +72,7 @@ task ss:reliability:accessibility -- http://localhost:8080
 task ss:reliability:cwv           -- http://localhost:8080
 task ss:reliability:seo           -- http://localhost:8080
 task ss:reliability:llms-txt      -- http://localhost:8080    # needs an app/llms.txt
-task ss:reliability:agent-markdown -- http://localhost:8080   # passes with a note until pages offer markdown
+task ss:reliability:agent-markdown -- http://localhost:8080   # passes with a note until pages offer markdown (opt-in: slopstopper markdown build <dir>)
 task ss:reliability:robots-txt    -- http://localhost:8080    # needs an app/robots.txt
 task ss:reliability:sitemap       -- http://localhost:8080    # crawls vs app/sitemap.xml
 task ss:reliability:broken-links         -- http://localhost:8080

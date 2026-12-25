@@ -72,14 +72,30 @@ Generated reports are written to:
 Pick one route and set `require` once every page answers.
 
 - **Behind Cloudflare:** turn on Markdown for Agents for the zone. Nothing changes in the repo, and the local build still has no markdown, so use `require: deployed`. Ask a deployed page yourself with `curl -sI -H 'Accept: text/markdown' https://your-site.example.com/`
-- **A static site generator:** emit the markdown source beside each page (`/guide.md` next to `/guide.html`). Most generators have a setting or plugin for it. The check finds twins without a `<link>`; add the `<link>` when the file lives somewhere else, or so an agent that does not guess finds it. This works on any host and on a pull request's local build, so `require: true` holds everywhere. slopstopper.dev does it with [`scripts/sitemarkdown.py`](../../scripts/sitemarkdown.py)
+- **A static site generator:** emit the markdown source beside each page (`/guide.md` next to `/guide.html`). Most generators have a setting or plugin for it. The check finds twins without a `<link>`; add the `<link>` when the file lives somewhere else, or so an agent that does not guess finds it. This works on any host and on a pull request's local build, so `require: true` holds everywhere
+- **Plain HTML files, hand-written or built, with no markdown source:** `slopstopper markdown build <dir>`, below
 - **A server-rendered app:** answer `Accept: text/markdown` on the page's own route with `Content-Type: text/markdown` and `Vary: Accept`
+
+### `slopstopper markdown build`
+
+```bash
+slopstopper markdown build dist            # after the site's build, before the deploy
+slopstopper markdown build app --check     # committed twins: exit 1 when one is stale
+```
+
+For every `.html` page under the directory it writes `<page>.html.md` beside it (`/index.html.md` for `/`) and adds `<link rel="alternate" type="text/markdown">` to the page's head when the page does not name its twin yet. Static files, so any host serves them and `require: true` holds on a pull request too. slopstopper.dev's own twins are written this way.
+
+- **What becomes the markdown:** the page's `<main>`, else `[role=main]`, the first `<article>`, or the body without its header, footer, nav and aside, with the `<h1>` first (the `<title>` when there is none). Scripts, styles, inline SVG, form controls and anything `hidden` or `aria-hidden` are left out
+- **Links** are made absolute under `--base-url`, which defaults to `urls.production`; with neither they stay as written
+- **What it touches:** the twin, and one line in a page's head (`--no-link` leaves pages alone). Nothing is deleted; a twin whose page is gone is named for you to remove. `--exclude '<glob>'` skips pages; dot-directories and `node_modules` are always skipped
+- **Where to run it:** in the build script when the site has one, so the workflows' local build and the deploy both carry the twins; by hand, with `--check` in CI, when the pages are committed
+- **When not to:** a site generated from markdown should publish that source instead, and a page that is empty until JavaScript runs converts to nothing
 
 ## Troubleshooting
 
 **Every page reports "No markdown version" on a pull request but the site has Markdown for Agents on:** the pull-request run audits `localhost`, which the CDN is not in front of. That is a note, and `require: deployed` keeps it one.
 
-**"does not contain the page's heading":** open the markdown URL from the report's table. A twin written at build time went stale, or the path resolves to a different page's file.
+**"does not contain the page's heading":** open the markdown URL from the report's table. A twin written at build time went stale (`slopstopper markdown build <dir> --check` names it), or the path resolves to a different page's file.
 
 **"carries N characters against the page's M":** the markdown is a stub. When the route is `negotiate`, the converter read an HTML shell that is empty until JavaScript runs: `ss:reliability:seo` fails the same page for the text its served HTML carries.
 

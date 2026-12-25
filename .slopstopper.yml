@@ -46,7 +46,8 @@ smoke:
 
 reliability:
   # Every page has a markdown twin beside it (app/<page>.html.md, written
-  # by `task contributing:site:markdown`) and names it in its head. The
+  # by `task contributing:site:markdown`, which is `slopstopper markdown
+  # build app`) and names it in its head. The
   # twins are static files, so the local build a pull request audits has
   # them too, and a page without one fails everywhere.
   agent_markdown:

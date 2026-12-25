@@ -60,6 +60,11 @@ Subcommands:
                                     into the default branch. --check compares
                                     without writing; --apply creates or updates
                                     it on GitHub with gh (admin rights needed).
+  markdown build <dir> [--check]    Write a markdown twin (<page>.html.md) beside
+        [--base-url <url>]          every .html page under <dir>, from the page's
+        [--no-link] [--exclude <g>] content, and name it in the page's head: what
+                                    reliability:agent-markdown audits. --check
+                                    writes nothing and exits 1 when one is stale.
 
 `run`, `doctor`, `profile`, `config get`, `checks list`, `demo` and `ruleset` take `--json`
 and then print one JSON value and nothing else on stdout, so a skill, a
@@ -94,6 +99,7 @@ from slopstopper import (
     discovery,
     emit as emit_mod,
     installer,
+    markdown as markdown_mod,
     output,
     profiles,
     ruleset as ruleset_mod,
@@ -191,6 +197,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_cloudflare(sub)
     _add_demo(sub)
     _add_ruleset(sub)
+    _add_markdown(sub)
     _add_install(sub)
 
     return parser
@@ -676,6 +683,9 @@ _DISPATCHERS = {
     )),
     "demo":      lambda a: _dispatch_demo(a.out, force=a.force, as_json=a.json),
     "ruleset":   lambda a: ruleset_mod.command(check=a.check, apply_it=a.apply, source=a.source, as_json=a.json),
+    "markdown":  lambda a: markdown_mod.command(
+        a.directory, check=a.check, base_url=a.base_url, link=not a.no_link, exclude=a.exclude,
+    ),
 }
 
 
@@ -710,6 +720,62 @@ def _add_demo(sub) -> None:
     p.add_argument(
         "--json", action="store_true",
         help="print one JSON object ({out, written, skipped, failures}, or {error}) on stdout",
+    )
+
+
+def _add_markdown(sub) -> None:
+    p = sub.add_parser(
+        "markdown",
+        help="Write a markdown twin beside every HTML page of a static site, for AI agents to read",
+        description=(
+            "Markdown twins for a site whose pages are HTML files on disk: a\n"
+            "hand-written site, or the output directory of a build.\n"
+        ),
+    )
+    sub2 = p.add_subparsers(dest="markdown_action", required=True)
+    b = sub2.add_parser(
+        "build",
+        help="Write <page>.html.md beside every .html page under a directory",
+        description=(
+            "Write each page's content as markdown at the page's own path plus .md\n"
+            "(guide.html.md; index.html.md for a directory URL) and name it in the\n"
+            "page's head with <link rel=\"alternate\" type=\"text/markdown\">. An AI\n"
+            "agent then reads the page without its head, navigation, scripts and\n"
+            "markup. The files are static, so any host serves them and a pull\n"
+            "request's local build has them; reliability:agent-markdown audits them.\n\n"
+            "The twin is the page's <main> (else [role=main], the first <article>, or\n"
+            "the body without its header, footer, nav and aside), its <h1> first.\n"
+            "Scripts, styles, inline SVG, form controls and anything hidden are left\n"
+            "out. Links are made absolute under --base-url, which defaults to\n"
+            "urls.production in .slopstopper.yml; with neither they stay as written.\n\n"
+            "Two things are written: the twin, and one <link> line in a page's head\n"
+            "when the page does not name its twin yet. Nothing is deleted: a twin\n"
+            "whose page is gone is named for you to remove. Run it after the site's\n"
+            "build, or after editing a page when the twins are committed.\n\n"
+            "A site generated from markdown is better served by publishing that\n"
+            "source beside each page; this is for sites where the HTML is all there is.\n\n"
+            "Exit codes: 0 every twin written or current; 1 (--check) a twin is stale,\n"
+            "missing or stray, or a page does not name its twin; 2 no such directory,\n"
+            "or no .html page under it."
+        ),
+        epilog=(
+            "Examples:\n"
+            "  slopstopper markdown build dist                  # after the build, before the deploy\n"
+            "  slopstopper markdown build app --check           # are the committed twins current?\n"
+            "  slopstopper markdown build public --exclude 'drafts/*' --exclude 404.html\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    b.add_argument("directory", help="the directory the site's .html pages are in (dist, public, app …)")
+    b.add_argument("--check", action="store_true", help="write nothing; exit 1 when a run would change something")
+    b.add_argument(
+        "--base-url", default=None, metavar="URL",
+        help="the site's address, to make links absolute (default: urls.production; pass '' to keep links as written)",
+    )
+    b.add_argument("--no-link", action="store_true", help="leave the pages alone: write twins only, add no <link> to a page's head")
+    b.add_argument(
+        "--exclude", action="append", default=[], metavar="GLOB",
+        help="skip pages whose path under the directory matches (repeatable), e.g. 'drafts/*' or 404.html",
     )
 
 
