@@ -4,6 +4,30 @@ All notable changes to **slopstopper-cli** are documented here. The format follo
 
 The release workflow (`.github/workflows/ss-release.yml`) reads the section matching the pushed tag and posts it as the GitHub Release notes. To cut a release: bump `version` in `cli/pyproject.toml` and `__version__` in `cli/slopstopper/__init__.py`, move the `## [Unreleased]` block down to a new `## [X.Y.Z] - YYYY-MM-DD`, push a `vX.Y.Z` tag.
 
+## [0.32.0](https://github.com/hungovercoders/slopstopper/compare/v0.31.0...v0.32.0) (2026-12-25)
+
+
+### Features
+
+* **dast:** accept a finding on one path only, and use it for Cloudflare's analytics endpoint ([#700](https://github.com/hungovercoders/slopstopper/issues/700)) ([5529350](https://github.com/hungovercoders/slopstopper/commit/5529350a22bdebbab89ec6753b001991964194c9))
+
+
+### Bug Fixes
+
+* config, installer, emit and page-discovery issues found in review ([#689](https://github.com/hungovercoders/slopstopper/issues/689)) ([58e61da](https://github.com/hungovercoders/slopstopper/commit/58e61daca44cced5d92949d7b8f49143cd4abdfb))
+* **demo:** detect file and directory conflicts before writing the fixture ([#705](https://github.com/hungovercoders/slopstopper/issues/705)) ([ed520d2](https://github.com/hungovercoders/slopstopper/commit/ed520d23a26033dfd9b75d4017f200ddb91e4218))
+* **docs-accuracy:** use forward slashes for issue paths on Windows ([#704](https://github.com/hungovercoders/slopstopper/issues/704)) ([c89c9b6](https://github.com/hungovercoders/slopstopper/commit/c89c9b6f162bc17d6cedf60504907e97d269ae95))
+* **docs-size:** use forward slashes in Windows report paths ([#698](https://github.com/hungovercoders/slopstopper/issues/698)) ([87c244e](https://github.com/hungovercoders/slopstopper/commit/87c244ea0fd068d9620516e75ae9e4787ae085e9))
+* **emit:** find existing PR comments beyond the first page ([#685](https://github.com/hungovercoders/slopstopper/issues/685)) ([381f503](https://github.com/hungovercoders/slopstopper/commit/381f503c191bcde9f19709d9f7c9d25670ba8746))
+* **llms-txt:** leave Markdown titles out of link checks ([#686](https://github.com/hungovercoders/slopstopper/issues/686)) ([2cf074e](https://github.com/hungovercoders/slopstopper/commit/2cf074efefbd5dd2aba254f1bf0aeb9f0d9c3480))
+* **privacy:** preserve forward slashes in missing page diagnostics ([#703](https://github.com/hungovercoders/slopstopper/issues/703)) ([38cf46c](https://github.com/hungovercoders/slopstopper/commit/38cf46c0d50b75f8d3b86670e9ac314c989b0bdd))
+* reliability checks catch broken sites, stop false failures, and say when they did not run ([#690](https://github.com/hungovercoders/slopstopper/issues/690)) ([68568cb](https://github.com/hungovercoders/slopstopper/commit/68568cbc63589a9ae91096c4d13ed812ac59b68f))
+* **sast:** show each scan error instead of treating all as YAML warnings ([#692](https://github.com/hungovercoders/slopstopper/issues/692)) ([c8f40b2](https://github.com/hungovercoders/slopstopper/commit/c8f40b2c7f4136c747ffe7481944eb72523cc793))
+* **site:** accept the missing-CSP finding on everything under /cdn-cgi/ ([#702](https://github.com/hungovercoders/slopstopper/issues/702)) ([e0ddb92](https://github.com/hungovercoders/slopstopper/commit/e0ddb92cd55fcb3d4cad1fff1bf53fb9239c419c)), closes [#699](https://github.com/hungovercoders/slopstopper/issues/699)
+* **site:** allow Cloudflare Web Analytics, and say so on the privacy page ([#697](https://github.com/hungovercoders/slopstopper/issues/697)) ([5969779](https://github.com/hungovercoders/slopstopper/commit/5969779dd00b94a89592e0f0f358b088b5fff29d)), closes [#696](https://github.com/hungovercoders/slopstopper/issues/696)
+* stop seven false passes and installer hazards found in review ([#687](https://github.com/hungovercoders/slopstopper/issues/687)) ([857bfdc](https://github.com/hungovercoders/slopstopper/commit/857bfdcf30d311e995e20a0f5656cbf2f6d7cc90))
+* workflows, skills and checks say what happened and give the right verdict ([#693](https://github.com/hungovercoders/slopstopper/issues/693)) ([2bf417d](https://github.com/hungovercoders/slopstopper/commit/2bf417d2058b6baf8bdaef071bdcb94c77e802f3))
+
 ## [0.31.0](https://github.com/hungovercoders/slopstopper/compare/v0.30.2...v0.31.0) (2026-12-22)
 
 
