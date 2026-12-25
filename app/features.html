@@ -609,7 +609,7 @@
                     <details class="details">
                         <summary>Local pre-push gate</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--sh" role="region" aria-label="Local pre-push gate workflow excerpt" tabindex="0"><pre><code># .githooks/pre-push (wired via core.hooksPath by install.sh)
+                            <div class="codeblock codeblock--sh" role="region" aria-label="Local pre-push gate: .githooks/pre-push" tabindex="0"><pre><code># .githooks/pre-push (wired via core.hooksPath by install.sh)
     # Runs the fast static hygiene checks before every push.
     exec mise exec -- task ss:hygiene:test</code></pre></div>
                             <p class="details__hint">The same <code>task ss:hygiene:test</code> that CI runs, so the hook, your terminal and CI run one command. Only the static hygiene subset runs locally (seconds, no server); the server/browser checks stay in CI. <code>install.sh</code> won't override an existing <code>husky</code> / <code>lefthook</code> / <code>pre-commit</code> setup; opt out with <code>--no-hooks</code>, or bypass a single push with <code>git push --no-verify</code>.</p>
@@ -692,7 +692,7 @@
                     <details class="details">
                         <summary>wrangler.jsonc</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml" role="region" aria-label="wrangler.jsonc workflow excerpt" tabindex="0"><pre><code>{
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="wrangler.jsonc excerpt" tabindex="0"><pre><code>{
       "name": "slopstopper",
       "main": "worker/index.ts",
       "compatibility_date": "2026-06-01",
@@ -710,7 +710,7 @@
                     <details class="details">
                         <summary>Headers source-of-truth</summary>
                         <div class="details__body">
-                            <div class="codeblock codeblock--yaml" role="region" aria-label="Headers source-of-truth workflow excerpt" tabindex="0"><pre><code>[
+                            <div class="codeblock codeblock--yaml" role="region" aria-label="Headers source of truth: worker/headers.json excerpt" tabindex="0"><pre><code>[
       {
         "for": "/*",
         "values": {
@@ -1055,7 +1055,7 @@
                     <summary>What a Taskfile entry looks like</summary>
                     <div class="details__body">
                         <p>Definitions inside <code>Taskfile.ss.yml</code> use bare names. The root <code>Taskfile.yml</code> imports them under the <code>ss</code> namespace via <code>includes:</code>, so you invoke them with the prefix (<code>task ss:reliability:accessibility</code>). Each shim is a thin pass-through to <code>slopstopper-cli</code>, which owns the heavy lifting (Playwright, axe-core, Lighthouse CI, Semgrep, Trivy, ZAP and the rest). The Taskfile is only the canonical way to invoke them:</p>
-                        <div class="codeblock codeblock--yaml" role="region" aria-label="What a Taskfile entry looks like workflow excerpt" tabindex="0"><pre><code># Taskfile.ss.yml: bare names, defined under the `ss` namespace
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="Taskfile.ss.yml: a task definition" tabindex="0"><pre><code># Taskfile.ss.yml: bare names, defined under the `ss` namespace
 reliability:accessibility:
   desc: Run accessibility audit against a live URL
   cmds:
@@ -1064,7 +1064,7 @@ reliability:accessibility:
 # Pass a URL and flags through `--`:
 #   task ss:reliability:accessibility -- https://example.com --ci</code></pre></div>
                         <p>And the wiring in the root <code>Taskfile.yml</code> is:</p>
-                        <div class="codeblock codeblock--yaml" role="region" aria-label="What a Taskfile entry looks like workflow excerpt" tabindex="0"><pre><code># Taskfile.yml: thin integration layer
+                        <div class="codeblock codeblock--yaml" role="region" aria-label="Taskfile.yml: the include that namespaces it" tabindex="0"><pre><code># Taskfile.yml: thin integration layer
 version: '3'
 includes:
   ss:
