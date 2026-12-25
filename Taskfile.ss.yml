@@ -192,6 +192,36 @@ tasks:
     cmds:
       - slopstopper run reliability:llms-txt -- {{.CLI_ARGS}}
 
+  reliability:agent-markdown:
+    desc: Check each page offers a sound markdown version of itself for AI agents
+    summary: |
+      Asks each page for markdown three ways (`Accept: text/markdown`, a
+      `<link rel="alternate" type="text/markdown">` in the head, a `.md`
+      twin) and checks that what comes back is the page: not HTML, not
+      empty, carrying the page's heading and most of its text. Reports the
+      tokens each page costs an agent. A markdown version that is offered
+      and broken fails; a page that offers none is a note unless `require`
+      says otherwise.
+
+      Configuration (environment variables; routes / min_share / max_tokens
+      are read from .slopstopper.yml's `reliability.agent_markdown`):
+        AGENT_MARKDOWN_TEST_URL  - base URL to audit (required)
+        AGENT_MARKDOWN_PAGES     - comma-separated paths (default: pages.agent_markdown, then pages.seo)
+        AGENT_MARKDOWN_REQUIRE   - false | true | deployed
+
+      Flags:
+        --pages /,/docs          - the pages to ask
+        --require MODE           - false: a page without markdown is a note;
+                                   true: it fails; deployed: it fails except
+                                   on a local build
+        --routes negotiate,link,twin - which routes to try, in order
+
+      Usage:
+        task ss:reliability:agent-markdown -- https://your-site.example.com
+        task ss:reliability:agent-markdown -- https://your-site.example.com --require true
+    cmds:
+      - slopstopper run reliability:agent-markdown -- {{.CLI_ARGS}}
+
   reliability:robots-txt:
     desc: Audit robots.txt for discoverability + accidental de-indexing on a live URL
     summary: |

@@ -380,6 +380,27 @@ on:
             </div>
 
             <div class="card">
+                <h3>📝 Markdown for Agents Check</h3>
+                <span class="tool-license">MIT</span>
+                <p>Asks each page for a markdown version of itself, the form an AI agent reads most cheaply: <code>Accept: text/markdown</code>, a <code>rel="alternate"</code> link in the head, or a <code>.md</code> twin. A markdown version that is offered and is not the page fails; the report gives each page's size in tokens.</p>
+                <a class="card-link" href="docs/reliability/agent-markdown.html">The markdown for agents check →</a>
+                <details class="details">
+                    <summary>Taskfile excerpt</summary>
+                    <div class="details__body">
+                        <div class="codeblock codeblock--yaml"><pre><code>reliability:agent-markdown:
+  desc: Check each page offers a sound markdown version of itself for AI agents
+  cmds:
+    - slopstopper run reliability:agent-markdown -- {{.CLI_ARGS}}
+  # Env: AGENT_MARKDOWN_TEST_URL, AGENT_MARKDOWN_PAGES, AGENT_MARKDOWN_REQUIRE
+  # Config: reliability.agent_markdown.{require, routes, min_share, max_tokens}</code></pre></div>
+                        <a class="details__source" href="https://github.com/hungovercoders/slopstopper/blob/main/cli/slopstopper/checks/agent_markdown.py" rel="noopener noreferrer">View check script →</a>
+                        <br>
+                        <a class="details__source" href="https://github.com/hungovercoders/slopstopper/blob/main/.github/workflows/ss-reliability-agent-markdown-check.yml" rel="noopener noreferrer">View workflow →</a>
+                    </div>
+                </details>
+            </div>
+
+            <div class="card">
                 <h3>🤖 robots.txt Check</h3>
                 <span class="tool-license">MIT</span>
                 <p>Audits <code>/robots.txt</code>: a stray <code>Disallow: /</code> that would de-index the whole site fails, and a <code>Sitemap:</code> pointer is required.</p>

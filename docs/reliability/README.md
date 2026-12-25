@@ -2,19 +2,20 @@
 
 ## Overview
 
-The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; seven more have a page each.
+The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; eight more have a page each.
 
 ## Routes
 
-| When you are…                                                        | Do this                                                                          |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| fixing an axe-core finding or tuning the WCAG audit                   | Read [ACCESSIBILITY.md](ACCESSIBILITY.md), the audit, its thresholds and report   |
-| fixing a broken user journey, or adding journeys specific to your site | Read [E2E.md](E2E.md), the nav, anchor, disclosure and back-button walk            |
-| tuning Lighthouse budgets or debugging a Core Web Vitals failure       | Read [CWV.md](CWV.md), Lighthouse CI configuration and the budget files           |
-| fixing a missing or wrong SEO / social-share metatag                   | Read [SEO.md](SEO.md), what the metatag audit asserts                             |
-| adding or fixing the site's `llms.txt`                                 | Read [LLMS_TXT.md](LLMS_TXT.md), the llmstxt.org shape the check asserts          |
-| changing `robots.txt`, or when the de-index guard fires                | Read [ROBOTS_TXT.md](ROBOTS_TXT.md), discoverability rules and the guard          |
-| adding pages, or when the sitemap drift check fires                    | Read [SITEMAP.md](SITEMAP.md), completeness + drift against the served site       |
+| When you are… | Do this |
+| --- | --- |
+| fixing an axe-core finding or tuning the WCAG audit | Read [ACCESSIBILITY.md](ACCESSIBILITY.md), the audit, its thresholds and report |
+| fixing a broken user journey, or adding journeys specific to your site | Read [E2E.md](E2E.md), the nav, anchor, disclosure and back-button walk |
+| tuning Lighthouse budgets or debugging a Core Web Vitals failure | Read [CWV.md](CWV.md), Lighthouse CI configuration and the budget files |
+| fixing a missing or wrong SEO / social-share metatag | Read [SEO.md](SEO.md), what the metatag audit asserts |
+| adding or fixing the site's `llms.txt` | Read [LLMS_TXT.md](LLMS_TXT.md), the llmstxt.org shape the check asserts |
+| offering pages as markdown to AI agents, or when that check fires | Read [AGENT_MARKDOWN.md](AGENT_MARKDOWN.md), the three routes and what fails |
+| changing `robots.txt`, or when the de-index guard fires | Read [ROBOTS_TXT.md](ROBOTS_TXT.md), discoverability rules and the guard |
+| adding pages, or when the sitemap drift check fires | Read [SITEMAP.md](SITEMAP.md), completeness + drift against the served site |
 
 
 ## Checks
@@ -25,6 +26,7 @@ Every reliability check, generated from the CLI's registry by `task contributing
 | Check | Run it | Workflow | What it does |
 | ----- | ------ | -------- | ------------ |
 | `reliability:accessibility` | `task ss:reliability:accessibility` | `ss-reliability-accessibility-check.yml` | Accessibility audit (Playwright + axe-core wrapper). |
+| `reliability:agent-markdown` | `task ss:reliability:agent-markdown` | `ss-reliability-agent-markdown-check.yml` | Markdown-for-agents audit (in-CLI implementation). |
 | `reliability:api-health` | `task ss:reliability:api-health` | `ss-reliability-api-health-check.yml` | API health/readiness endpoint audit (in-CLI implementation). |
 | `reliability:api-latency` | `task ss:reliability:api-latency` | `ss-reliability-api-latency-check.yml` | API latency + payload budget audit (in-CLI implementation). |
 | `reliability:broken-links` | `task ss:reliability:broken-links` | `ss-reliability-broken-links-check.yml` | Broken-link checks (Playwright wrapper). |

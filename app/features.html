@@ -226,6 +226,7 @@
                         <li><strong>Core Web Vitals.</strong> Lighthouse CI measures LCP, INP and CLS</li>
                         <li><strong>SEO &amp; Social-Share.</strong> Lighthouse SEO budget + OpenGraph / Twitter Card / canonical presence check</li>
                         <li><strong>llms.txt.</strong> Validates the <code>/llms.txt</code> AI-discoverability map (llmstxt.org): H1 title, summary and links to key content</li>
+                        <li><strong>Markdown for agents.</strong> Asks each page for a markdown version of itself (<code>Accept: text/markdown</code>, a <code>rel="alternate"</code> link or a <code>.md</code> twin) and fails one that is offered and is not the page</li>
                         <li><strong>robots.txt.</strong> Guards against an accidental blanket <code>Disallow: /</code> that de-indexes the whole site, and requires a <code>Sitemap:</code> pointer</li>
                         <li><strong>sitemap.xml.</strong> Crawls the site and cross-checks the sitemap: a reachable page missing from it, or an entry that 404s, fails</li>
                         <li><strong>API Health.</strong> Probes a JSON API's health endpoint and asserts its contract: status, content type and the body fields you declare</li>
@@ -402,6 +403,31 @@
           - if: github.event_name == 'pull_request'
             run: slopstopper emit reliability:llms-txt --target pr-comment</code></pre></div>
                             <a class="details__source" href="https://github.com/hungovercoders/slopstopper/blob/main/.github/workflows/ss-reliability-llms-txt-check.yml" rel="noopener noreferrer">View workflow on GitHub →</a>
+                        </div>
+                    </details>
+
+                    <details class="details">
+                        <summary>Markdown for agents</summary>
+                        <div class="details__body">
+                            <div class="codeblock codeblock--yaml"><pre><code>name: SlopStopper · Agent Markdown Check
+    on:
+      pull_request: { branches: [main] }
+      push:         { branches: [main] }
+      deployment_status:
+      schedule: [ { cron: '41 7 * * *' } ]    # daily
+    jobs:
+      agent-markdown:
+        name: Markdown for agents audit
+        steps:
+          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          - uses: ./.github/actions/ss-setup
+          - run: npm ci
+          - run: npm run build &amp;&amp; slopstopper serve &amp;
+          - run: task ss:reliability:agent-markdown -- "$TARGET_URL"   # Accept: text/markdown,
+                                                   # rel=alternate link, .md twin
+          - if: github.event_name == 'pull_request'
+            run: slopstopper emit reliability:agent-markdown --target pr-comment</code></pre></div>
+                            <a class="details__source" href="https://github.com/hungovercoders/slopstopper/blob/main/.github/workflows/ss-reliability-agent-markdown-check.yml" rel="noopener noreferrer">View workflow on GitHub →</a>
                         </div>
                     </details>
 

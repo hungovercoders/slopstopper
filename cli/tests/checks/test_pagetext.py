@@ -13,7 +13,7 @@ def test_scripts_styles_templates_and_the_noscript_fallback_are_not_text():
         "<noscript>Enable JavaScript</noscript><svg><text>icon label</text></svg><p>Real text.</p></body></html>"
     )
     assert _pagetext.visible_text(html) == {
-        "text": "Real text.", "chars": 9, "main_chars": None, "title": "My Page", "h1": "",
+        "text": "Real text.", "chars": 9, "main_chars": None, "title": "My Page", "h1": "", "markdown_links": [],
     }
 
 
@@ -45,3 +45,12 @@ def test_malformed_markup_returns_what_was_read():
 
 def test_squash_collapses_whitespace():
     assert _pagetext.squash("  a\n\tb   c ") == "a b c"
+
+
+def test_a_page_naming_its_markdown_version_is_read():
+    html = (
+        '<head><link rel="stylesheet" href="a.css">'
+        '<link rel="alternate" type="application/rss+xml" href="/feed.xml">'
+        '<link rel="Alternate" type="text/markdown; charset=utf-8" href="/page.md"></head><p>x'
+    )
+    assert _pagetext.visible_text(html)["markdown_links"] == ["/page.md"]

@@ -559,7 +559,7 @@ def _add_profile(sub) -> None:
         description=(
             "A profile is a named preset for `workflows.disabled`: it switches\n"
             "off the checks a repo of that shape has no use for. `profile: api`\n"
-            "drops the nine browser-and-SEO reliability checks, which assume\n"
+            "drops the ten browser-and-SEO reliability checks, which assume\n"
             "HTML and a public web surface and go red rather than no-op on an\n"
             "API. Set it in .slopstopper.yml; `workflows.enabled` takes an\n"
             "individual check back out of the profile's set.\n"
@@ -782,7 +782,7 @@ def _add_install(sub) -> None:
             "Profiles (--profile) tailor the suite to the repo's shape:\n"
             "  ui       a site or app that serves HTML. Every check applies (default);\n"
             "           the four API checks once the repo shows an API.\n"
-            "  api      JSON/gRPC endpoints with no browser surface. Drops the nine\n"
+            "  api      JSON/gRPC endpoints with no browser surface. Drops the ten\n"
             "           browser-and-SEO reliability checks.\n"
             "  library  a library, CLI or package with no deployed surface. Also drops\n"
             "           DAST, CSP exceptions and the four API checks.\n"

@@ -1,6 +1,6 @@
 """Project-shape profiles: presets over `workflows.disabled`.
 
-Not every check applies to every repo. The nine browser-and-SEO
+Not every check applies to every repo. The ten browser-and-SEO
 reliability checks (smoke, E2E, accessibility, Core Web Vitals, SEO, broken
 links, llms.txt, robots.txt, sitemap) assume HTML, a DOM and a public
 web surface. On an HTTP API they don't no-op. They build, serve and
@@ -229,6 +229,7 @@ CHECK_WORKFLOWS: dict[str, str] = {
     "hygiene:openapi": "ss-hygiene-openapi-check.yml",
     "hygiene:privacy": "ss-hygiene-privacy-check.yml",
     "reliability:accessibility": "ss-reliability-accessibility-check.yml",
+    "reliability:agent-markdown": "ss-reliability-agent-markdown-check.yml",
     "reliability:api-health": "ss-reliability-api-health-check.yml",
     "reliability:api-latency": "ss-reliability-api-latency-check.yml",
     "reliability:broken-links": "ss-reliability-broken-links-check.yml",

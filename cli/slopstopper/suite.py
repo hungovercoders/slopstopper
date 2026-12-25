@@ -51,6 +51,7 @@ GENERIC_WORKFLOWS: tuple[str, ...] = (
     "ss-reliability-core-web-vitals.yml",
     "ss-reliability-seo-check.yml",
     "ss-reliability-llms-txt-check.yml",
+    "ss-reliability-agent-markdown-check.yml",
     "ss-reliability-robots-txt-check.yml",
     "ss-reliability-sitemap-check.yml",
     "ss-reliability-api-health-check.yml",

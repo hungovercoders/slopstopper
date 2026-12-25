@@ -24,6 +24,7 @@ on:
       - "SlopStopper · Broken Links Check"
       - "SlopStopper · Core Web Vitals"
       - "SlopStopper · llms.txt Check"
+      - "SlopStopper · Agent Markdown Check"
       - "SlopStopper · robots.txt Check"
       - "SlopStopper · SEO Metatag Check"
       - "SlopStopper · sitemap Check"

@@ -58,6 +58,7 @@ DYNAMIC_LABELS = (
     ("ss-reliability-seo-check.yml", "SEO"),
     ("ss-reliability-broken-links-check.yml", "Broken Links"),
     ("ss-reliability-llms-txt-check.yml", "llms.txt"),
+    ("ss-reliability-agent-markdown-check.yml", "Agent Markdown"),
     ("ss-reliability-robots-txt-check.yml", "robots.txt"),
     ("ss-reliability-sitemap-check.yml", "Sitemap"),
     ("ss-reliability-api-health-check.yml", "API Health"),

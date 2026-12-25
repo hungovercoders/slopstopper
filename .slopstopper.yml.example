@@ -37,9 +37,9 @@
 #            applies. This is the default when `profile:` is unset, so an
 #            existing install is unaffected by this key arriving.
 #   api      JSON/gRPC endpoints with no browser-rendered surface. Drops
-#            the nine browser-and-SEO reliability checks (smoke, E2E,
+#            the ten browser-and-SEO reliability checks (smoke, E2E,
 #            accessibility, Core Web Vitals, SEO, broken links, llms.txt,
-#            robots.txt, sitemap), because they assume HTML and a public
+#            agent markdown, robots.txt, sitemap), because they assume HTML and a public
 #            web surface and so fail on an API rather than no-op. Keeps
 #            the four API checks (api-health, api-latency, api-headers and
 #            openapi drift, set in the `api:` block below), DAST (which
@@ -201,13 +201,15 @@ serve:
 # and they resolve to `/project/` and `/project/about`; no check follows a
 # link outside that base.
 #
-# Defaults to '/' for every check when unset.
+# Defaults to '/' for every check when unset. `reliability:agent-markdown`
+# asks the `seo` pages for markdown unless `agent_markdown` lists its own.
 pages:
   smoke:         /
   e2e:           /
   accessibility: /
   seo:           /
   broken_links:  /
+  # agent_markdown: /,/docs
 
 # ── E2E journey customizations ───────────────────────────────────────
 e2e:
@@ -416,6 +418,29 @@ reliability:
     check_links: false
     # Fail if the recommended `> summary` blockquote after the H1 is missing.
     require_summary: false
+
+  # ── markdown for agents check ──────────────────────────────────────
+  # `reliability:agent-markdown` asks each page for a markdown version of
+  # itself, the form an AI agent reads most cheaply, and checks it is the
+  # page: not HTML, not empty, carrying the page's heading and most of its
+  # text. A markdown version that is offered and broken always fails.
+  agent_markdown:
+    # Whether a page that offers no markdown version fails.
+    #   false     a note in the report (the default: an unratified convention)
+    #   true      a failure
+    #   deployed  a failure, except on a local build (a loopback URL), where
+    #             a CDN's `Accept: text/markdown` conversion cannot be seen
+    require: false
+    # The routes tried, in order: `negotiate` (Accept: text/markdown),
+    # `link` (<link rel="alternate" type="text/markdown"> in the head),
+    # `twin` (the page's URL plus .md, or .html swapped for .md).
+    routes: [negotiate, link, twin]
+    # The markdown's text as a share of the page's (its <main>, when it has
+    # one). Below this the markdown is a stub or a stale copy, and it fails.
+    min_share: 0.25
+    # A note, never a failure, when one page's markdown is larger than this
+    # many tokens. 0 turns the note off.
+    max_tokens: 25000
 
   # ── robots.txt discoverability + de-index guard check ──────────────
   # `reliability:robots-txt` audits /robots.txt: reachable, non-empty, no

@@ -128,9 +128,10 @@
             </div>
             <div class="doc-section" id="reliability">
                 <h3><a href="docs/reliability/index.html">Reliability</a></h3>
-                <p class="doc-section__lede">The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; seven more have a page each.</p>
+                <p class="doc-section__lede">The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; eight more have a page each.</p>
                 <ul class="doc-list">
                     <li><a href="docs/reliability/accessibility.html">Accessibility Monitoring</a><span class="doc-list__about">axe-core audits every page against WCAG 2.1 AA, on every pull request, push to main and deploy, and daily.</span></li>
+                    <li><a href="docs/reliability/agent-markdown.html">Markdown for Agents Check</a><span class="doc-list__about">Asks each page for a markdown version of itself and checks that what comes back is the page.</span></li>
                     <li><a href="docs/reliability/cwv.html">Core Web Vitals</a><span class="doc-list__about">reliability:cwv runs Lighthouse CI against a URL and fails the build when a page&#x27;s performance falls below budget. It is the browser-side speed check; API Latency is its analogue for a JSON API.</span></li>
                     <li><a href="docs/reliability/e2e.html">E2E Journeys</a><span class="doc-list__about">The E2E check proves a visitor can get around: it drives a browser through the journeys any HTML site offers, without knowing anything about yours.</span></li>
                     <li><a href="docs/reliability/llms-txt.html">llms.txt AI-Discoverability Check</a><span class="doc-list__about">Audits your site&#x27;s /llms.txt, the llmstxt.org map that lets an AI assistant read your key pages without parsing HTML.</span></li>

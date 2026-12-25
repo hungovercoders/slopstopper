@@ -62,6 +62,7 @@ WORKFLOW_DISPLAY: dict[str, tuple[str, str]] = {
     "ss-reliability-api-latency-check.yml": ("reliability", "API Latency"),
     "ss-hygiene-openapi-check.yml": ("hygiene", "OpenAPI Drift"),
     "ss-reliability-llms-txt-check.yml": ("reliability", "llms.txt"),
+    "ss-reliability-agent-markdown-check.yml": ("reliability", "Agent Markdown"),
     "ss-reliability-robots-txt-check.yml": ("reliability", "robots.txt"),
     "ss-reliability-sitemap-check.yml": ("reliability", "Sitemap"),
     "ss-release.yml": ("operational", "Release"),

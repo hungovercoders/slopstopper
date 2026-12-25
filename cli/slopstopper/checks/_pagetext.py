@@ -40,6 +40,7 @@ class _TextParser(HTMLParser):
         self.main_depth = 0
         self.saw_main = False
         self.main_parts: list[str] = []
+        self.markdown_links: list[str] = []
         self.title_parts: list[str] = []
         self.h1_parts: list[str] = []
         self.parts: list[str] = []
@@ -47,6 +48,8 @@ class _TextParser(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
         if tag == "title" and not self.skip_depth:
             self.in_title = True
+        if tag == "link" and not self.skip_depth:
+            self._alternate(dict(attrs))
         if self.skip_depth:
             if tag == self.skip_tag:
                 self.skip_depth += 1
@@ -60,6 +63,14 @@ class _TextParser(HTMLParser):
         if tag == "main":
             self.saw_main = True
             self.main_depth += 1
+
+    def _alternate(self, attrs: dict[str, Optional[str]]) -> None:
+        """`<link rel="alternate" type="text/markdown" href="…">`: the page
+        naming its own markdown version."""
+        rel = (attrs.get("rel") or "").lower().split()
+        kind = (attrs.get("type") or "").split(";")[0].strip().lower()
+        if "alternate" in rel and kind == "text/markdown" and attrs.get("href"):
+            self.markdown_links.append(attrs["href"] or "")
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
@@ -94,14 +105,17 @@ def squash(text: str) -> str:
 
 
 def visible_text(html: str) -> dict:
-    """`{text, chars, main_chars, title, h1}` for a served HTML document.
+    """`{text, chars, main_chars, title, h1, markdown_links}` for a served
+    HTML document.
 
     `text` is the body's visible text with whitespace collapsed; `chars`
     counts its non-space characters (a measure that works for languages
     written without spaces between words, where a word count does not);
     `main_chars` is the same count inside `<main>`, or None when the page
     has no `<main>` element; `title` is the `<title>`; `h1` is the first
-    `<h1>`'s text, or "" when the served HTML has none.
+    `<h1>`'s text, or "" when the served HTML has none; `markdown_links`
+    is every `href` of a `<link rel="alternate" type="text/markdown">`, as
+    written.
     """
     parser = _TextParser()
     try:
@@ -116,4 +130,5 @@ def visible_text(html: str) -> dict:
         "main_chars": len(squash(" ".join(parser.main_parts)).replace(" ", "")) if parser.saw_main else None,
         "title": squash("".join(parser.title_parts)),
         "h1": squash("".join(parser.h1_parts)),
+        "markdown_links": parser.markdown_links,
     }

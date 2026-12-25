@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<!-- Generated from docs/reliability/AGENT_MARKDOWN.md by scripts/docsite.py: edit the source, then `task contributing:docs:site`. -->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Markdown for Agents Check · Reliability | SlopStopper</title>
+    <meta name="description" content="Asks each page for a markdown version of itself and checks that what comes back is the page.">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FBF5EC">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1B1612">
+    <meta name="author" content="SlopStopper">
+    <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity: <link rel="canonical"> declares URL identity for SEO; it loads no subresource so SRI is structurally inapplicable -->
+    <link rel="canonical" href="https://slopstopper.dev/docs/reliability/agent-markdown.html">
+
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://slopstopper.dev/docs/reliability/agent-markdown.html">
+    <meta property="og:title" content="Markdown for Agents Check · Reliability | SlopStopper">
+    <meta property="og:description" content="Asks each page for a markdown version of itself and checks that what comes back is the page.">
+    <meta property="og:site_name" content="SlopStopper">
+    <meta property="og:image" content="https://slopstopper.dev/og-image.png">
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="SlopStopper: stop the slop. Deterministic feedback for AI-driven development.">
+
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Markdown for Agents Check · Reliability | SlopStopper">
+    <meta name="twitter:description" content="Asks each page for a markdown version of itself and checks that what comes back is the page.">
+    <meta name="twitter:image" content="https://slopstopper.dev/og-image.png">
+    <meta name="twitter:image:alt" content="SlopStopper: stop the slop. Deterministic feedback for AI-driven development.">
+
+    <script src="../../theme.js"></script>
+    <link rel="icon" type="image/svg+xml" href="../../favicon.svg">
+    <link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+    <link rel="manifest" href="../../manifest.webmanifest">
+    <link rel="preload" href="../../fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="../../shared.css">
+    <link rel="stylesheet" href="../../lesson.css">
+    <link rel="stylesheet" href="../../docs.css">
+</head>
+<body>
+    <a href="#main" class="skip-link">Skip to main content</a>
+    <header>
+        <a href="../../index.html" class="site-title">SlopStopper</a>
+        <nav aria-label="Main">
+            <a href="../../index.html" id="nav-home">Home</a>
+            <a href="../../features.html" id="nav-features">Features</a>
+            <a href="../../tools.html" id="nav-tools">Tools</a>
+            <a href="../../learn.html" id="nav-learn">Learn</a>
+            <a href="../../docs.html" id="nav-docs">Docs</a>
+            <a href="../../feedback.html" id="nav-feedback">Feedback</a>
+        </nav>
+        <div class="header-actions">
+            <a href="../../index.html#get-started" class="btn btn--primary nav-cta">Install →</a>
+            <a href="https://github.com/hungovercoders/slopstopper" class="btn btn--ghost btn--gh" rel="noopener noreferrer" aria-label="View SlopStopper on GitHub">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.11-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.18-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.77.12 3.06.74.81 1.18 1.84 1.18 3.1 0 4.42-2.69 5.4-5.25 5.68.41.35.78 1.05.78 2.12v3.14c0 .31.21.66.79.55C20.21 21.39 23.5 17.08 23.5 12 23.5 5.65 18.35.5 12 .5Z"/></svg>
+                <span class="btn__label">GitHub</span>
+            </a>
+            <button type="button" class="btn btn--ghost theme-toggle" aria-label="Switch theme">
+                <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></svg>
+                <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+            </button>
+        </div>
+    </header>
+    <main id="main">
+        <section class="hero hero--lesson hero--doc">
+            <span class="kicker">📚 Docs · Reliability</span>
+            <h1>Markdown for Agents Check</h1>
+        </section>
+        <nav class="doc-crumbs" aria-label="Breadcrumb"><ol><li><a href="../../docs.html">Docs</a></li><li><a href="index.html">Reliability</a></li><li aria-current="page">Markdown for Agents Check</li></ol></nav>
+        <article class="lesson doc">
+<p>Asks each page for a markdown version of itself and checks that what comes back is the page. An AI agent reading a site spends its context on whatever the server sends: a page's HTML carries navigation, scripts and markup around the words, and the same page as markdown is commonly a fraction of the tokens. <a href="llms-txt.html"><code>ss:reliability:llms-txt</code></a> checks the map of the site; this checks the pages the map points at. <a href="seo.html"><code>ss:reliability:seo</code></a> checks that the HTML itself is readable without JavaScript.</p>
+<h2 id="the-three-routes">The three routes</h2>
+<p>A page can offer markdown three ways. The check tries them in this order and takes the first that answers:</p>
+<div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
+  <thead><tr><th>Route</th><th>What the check does</th><th>How a site offers it</th></tr></thead>
+  <tbody>
+    <tr><td><code>negotiate</code></td><td>Requests the page with <code>Accept: text/markdown</code> and expects <code>Content-Type: text/markdown</code> back</td><td>A CDN converts at the edge with no build change (Cloudflare's <strong>Markdown for Agents</strong>, under AI Crawl Control), or the origin does it</td></tr>
+    <tr><td><code>link</code></td><td>Reads the page's head for <code>&lt;link rel="alternate" type="text/markdown" href="…"&gt;</code> and fetches the <code>href</code></td><td>The build writes a markdown file per page and names it in the head</td></tr>
+    <tr><td><code>twin</code></td><td>Fetches the page's URL plus <code>.md</code> (<code>/guide.html.md</code>, <code>/docs/index.html.md</code>: the <a href="https://llmstxt.org/" rel="noopener noreferrer">llmstxt.org</a> convention), then <code>.html</code> swapped for <code>.md</code> (<code>/guide.md</code>, <code>/docs/index.md</code>)</td><td>The build writes a markdown file beside each page</td></tr>
+  </tbody>
+</table></div>
+<h2 id="what-gets-validated">What gets validated</h2>
+<p><strong>Hard-fail (exit 1), whatever <code>require</code> says:</strong></p>
+<ul>
+  <li>A <code>&lt;link rel="alternate" type="text/markdown"&gt;</code> whose <code>href</code> is not there, is empty or returns HTML. The page sends every agent to it</li>
+  <li>A markdown version that does not contain the page's <code>&lt;h1&gt;</code>: it is another page's, or a stale copy</li>
+  <li>A markdown version carrying less than <code>min_share</code> of the page's visible text (measured against <code>&lt;main&gt;</code> when the page has one): a stub, or a conversion of a page that is empty until JavaScript runs</li>
+  <li>The page itself does not return HTTP 200</li>
+</ul>
+<p>A 200 response whose body is HTML is never accepted as markdown, so a single-page app that answers every path with its index page does not pass by accident.</p>
+<p><strong>Decided by <code>require</code>:</strong> a page that offers no markdown version by any route.</p>
+<div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
+  <thead><tr><th><code>require</code></th><th>A page without markdown</th></tr></thead>
+  <tbody>
+    <tr><td><code>false</code> (default)</td><td>A note in the report. Serving markdown is an unratified convention, so the check starts by reporting</td></tr>
+    <tr><td><code>true</code></td><td>Fails</td></tr>
+    <tr><td><code>deployed</code></td><td>Fails, except when the audited URL is a loopback host (<code>localhost</code>, <code>127.0.0.1</code>). A pull-request run audits a local build, where a CDN's conversion cannot be seen; the scheduled and post-deploy runs audit the deployed site, where it can</td></tr>
+  </tbody>
+</table></div>
+<p><strong>Advisory (notes only):</strong></p>
+<ul>
+  <li>The markdown is served as <code>text/plain</code> or <code>application/octet-stream</code>, not <code>text/markdown</code> (a static host that does not know <code>.md</code>)</li>
+  <li>A page's markdown is larger than <code>max_tokens</code></li>
+</ul>
+<p>The report lists, per page, the markdown URL, the route that found it, its size in tokens and the share of the page's text it carries. Tokens are the server's own <code>x-markdown-tokens</code> header when it sends one; otherwise an estimate of four characters to a token, shown with a <code>~</code>.</p>
+<h2 id="configuration">Configuration</h2>
+<p>Read from flags, environment variables or <code>.slopstopper.yml</code> (precedence in that order):</p>
+<div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
+  <thead><tr><th>Variable / key</th><th>Default</th><th>Purpose</th></tr></thead>
+  <tbody>
+    <tr><td><code>AGENT_MARKDOWN_TEST_URL</code></td><td>(none, required)</td><td>Base URL to audit</td></tr>
+    <tr><td><code>AGENT_MARKDOWN_PAGES</code> / <code>pages.agent_markdown</code></td><td><code>pages.seo</code>, then <code>/</code></td><td>The pages to ask (<code>--pages</code>)</td></tr>
+    <tr><td><code>AGENT_MARKDOWN_REQUIRE</code> / <code>reliability.agent_markdown.require</code></td><td><code>false</code></td><td><code>false</code>, <code>true</code> or <code>deployed</code> (<code>--require</code>)</td></tr>
+    <tr><td><code>reliability.agent_markdown.routes</code></td><td><code>[negotiate, link, twin]</code></td><td>The routes tried, in order (<code>--routes</code>)</td></tr>
+    <tr><td><code>reliability.agent_markdown.min_share</code></td><td><code>0.25</code></td><td>Markdown text over page text, below which the markdown fails</td></tr>
+    <tr><td><code>reliability.agent_markdown.max_tokens</code></td><td><code>25000</code></td><td>Note when a page's markdown is larger. <code>0</code> turns the note off</td></tr>
+  </tbody>
+</table></div>
+<h2 id="running-it">Running it</h2>
+<div class="codeblock codeblock--sh" data-copyable><pre><code># Audit a deployed site: the only run that sees a CDN's conversion
+task ss:reliability:agent-markdown -- https://your-site.example.com
+
+# Audit the local build, failing any page without a markdown version
+AGENT_MARKDOWN_TEST_URL=http://localhost:8080 \
+task ss:reliability:agent-markdown -- --require true --pages /,/docs/</code></pre></div>
+<p>Generated reports are written to:</p>
+<ul>
+  <li><code>.ss/reports/agent-markdown/agent-markdown-report.md</code> (human-readable)</li>
+  <li><code>.ss/reports/agent-markdown/agent-markdown-report.json</code> (machine-readable)</li>
+</ul>
+<h2 id="offering-markdown">Offering markdown</h2>
+<p>Pick one route and set <code>require</code> once every page answers.</p>
+<ul>
+  <li><strong>Behind Cloudflare:</strong> turn on Markdown for Agents for the zone. Nothing changes in the repo, and the local build still has no markdown, so use <code>require: deployed</code>. Ask a deployed page yourself with <code>curl -sI -H 'Accept: text/markdown' https://your-site.example.com/</code></li>
+  <li><strong>A static site generator:</strong> emit the markdown source beside each page (<code>/guide.md</code> next to <code>/guide.html</code>). Most generators have a setting or plugin for it. The check finds twins without a <code>&lt;link&gt;</code>; add the <code>&lt;link&gt;</code> when the file lives somewhere else</li>
+  <li><strong>A server-rendered app:</strong> answer <code>Accept: text/markdown</code> on the page's own route with <code>Content-Type: text/markdown</code> and <code>Vary: Accept</code></li>
+</ul>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<p><strong>Every page reports "No markdown version" on a pull request but the site has Markdown for Agents on:</strong> the pull-request run audits <code>localhost</code>, which the CDN is not in front of. That is a note, and <code>require: deployed</code> keeps it one.</p>
+<p><strong>"does not contain the page's heading":</strong> open the markdown URL from the report's table. A twin written at build time went stale, or the path resolves to a different page's file.</p>
+<p><strong>"carries N characters against the page's M":</strong> the markdown is a stub. When the route is <code>negotiate</code>, the converter read an HTML shell that is empty until JavaScript runs: <code>ss:reliability:seo</code> fails the same page for the text its served HTML carries.</p>
+<p><strong>A page that should not have a markdown version fails under <code>require: true</code>:</strong> list the pages that should in <code>pages.agent_markdown</code>; the check asks only those.</p>
+<h2 id="workflow">Workflow</h2>
+<p><code>.github/workflows/ss-reliability-agent-markdown-check.yml</code> runs on pull requests, pushes to <code>main</code>, a daily schedule, <code>deployment_status</code> events and the post-deploy dispatch from <code>ss-cloudflare-deployed.yml</code>. It posts a rolling PR comment while failing and removes it on a pass.</p>
+        </article>
+<nav class="doc-siblings" aria-label="In Reliability">
+  <h2>In Reliability</h2>
+  <ul>
+    <li><a href="index.html">Reliability Testing</a></li>
+    <li><a href="accessibility.html">Accessibility Monitoring</a></li>
+    <li><a href="agent-markdown.html" aria-current="page">Markdown for Agents Check</a></li>
+    <li><a href="cwv.html">Core Web Vitals</a></li>
+    <li><a href="e2e.html">E2E Journeys</a></li>
+    <li><a href="llms-txt.html">llms.txt AI-Discoverability Check</a></li>
+    <li><a href="robots-txt.html">robots.txt Discoverability Check</a></li>
+    <li><a href="seo.html">SEO &amp; Social-Share Metatag Check</a></li>
+    <li><a href="sitemap.html">sitemap.xml Completeness + Drift Check</a></li>
+  </ul>
+</nav>
+    </main>
+    <footer>
+        <p>SlopStopper is open source. <a href="https://github.com/hungovercoders/slopstopper" rel="noopener noreferrer">View the repository on GitHub</a>.</p>
+        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics and measures page views and load times with its Web Analytics. No cookies, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
+    </footer>
+    <script src="../../copy.js" defer></script>
+</body>
+</html>

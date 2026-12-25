@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Reliability Testing · Reliability | SlopStopper</title>
-    <meta name="description" content="The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; seven more have a page each.">
+    <meta name="description" content="The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; eight more have a page each.">
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FBF5EC">
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1B1612">
     <meta name="author" content="SlopStopper">
@@ -15,7 +15,7 @@
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://slopstopper.dev/docs/reliability/index.html">
     <meta property="og:title" content="Reliability Testing · Reliability | SlopStopper">
-    <meta property="og:description" content="The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; seven more have a page each.">
+    <meta property="og:description" content="The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; eight more have a page each.">
     <meta property="og:site_name" content="SlopStopper">
     <meta property="og:image" content="https://slopstopper.dev/og-image.png">
     <meta property="og:image:type" content="image/png">
@@ -25,7 +25,7 @@
 
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Reliability Testing · Reliability | SlopStopper">
-    <meta name="twitter:description" content="The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; seven more have a page each.">
+    <meta name="twitter:description" content="The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; eight more have a page each.">
     <meta name="twitter:image" content="https://slopstopper.dev/og-image.png">
     <meta name="twitter:image:alt" content="SlopStopper: stop the slop. Deterministic feedback for AI-driven development.">
 
@@ -70,7 +70,7 @@
         <nav class="doc-crumbs" aria-label="Breadcrumb"><ol><li><a href="../../docs.html">Docs</a></li><li aria-current="page">Reliability</li></ol></nav>
         <article class="lesson doc">
 <h2 id="overview">Overview</h2>
-<p>The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; seven more have a page each.</p>
+<p>The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; eight more have a page each.</p>
 <h2 id="routes">Routes</h2>
 <div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
   <thead><tr><th>When you are…</th><th>Do this</th></tr></thead>
@@ -80,6 +80,7 @@
     <tr><td>tuning Lighthouse budgets or debugging a Core Web Vitals failure</td><td>Read <a href="cwv.html">CWV.md</a>, Lighthouse CI configuration and the budget files</td></tr>
     <tr><td>fixing a missing or wrong SEO / social-share metatag</td><td>Read <a href="seo.html">SEO.md</a>, what the metatag audit asserts</td></tr>
     <tr><td>adding or fixing the site's <code>llms.txt</code></td><td>Read <a href="llms-txt.html">LLMS_TXT.md</a>, the llmstxt.org shape the check asserts</td></tr>
+    <tr><td>offering pages as markdown to AI agents, or when that check fires</td><td>Read <a href="agent-markdown.html">AGENT_MARKDOWN.md</a>, the three routes and what fails</td></tr>
     <tr><td>changing <code>robots.txt</code>, or when the de-index guard fires</td><td>Read <a href="robots-txt.html">ROBOTS_TXT.md</a>, discoverability rules and the guard</td></tr>
     <tr><td>adding pages, or when the sitemap drift check fires</td><td>Read <a href="sitemap.html">SITEMAP.md</a>, completeness + drift against the served site</td></tr>
   </tbody>
@@ -90,6 +91,7 @@
   <thead><tr><th>Check</th><th>Run it</th><th>Workflow</th><th>What it does</th></tr></thead>
   <tbody>
     <tr><td><code>reliability:accessibility</code></td><td><code>task ss:reliability:accessibility</code></td><td><code>ss-reliability-accessibility-check.yml</code></td><td>Accessibility audit (Playwright + axe-core wrapper).</td></tr>
+    <tr><td><code>reliability:agent-markdown</code></td><td><code>task ss:reliability:agent-markdown</code></td><td><code>ss-reliability-agent-markdown-check.yml</code></td><td>Markdown-for-agents audit (in-CLI implementation).</td></tr>
     <tr><td><code>reliability:api-health</code></td><td><code>task ss:reliability:api-health</code></td><td><code>ss-reliability-api-health-check.yml</code></td><td>API health/readiness endpoint audit (in-CLI implementation).</td></tr>
     <tr><td><code>reliability:api-latency</code></td><td><code>task ss:reliability:api-latency</code></td><td><code>ss-reliability-api-latency-check.yml</code></td><td>API latency + payload budget audit (in-CLI implementation).</td></tr>
     <tr><td><code>reliability:broken-links</code></td><td><code>task ss:reliability:broken-links</code></td><td><code>ss-reliability-broken-links-check.yml</code></td><td>Broken-link checks (Playwright wrapper).</td></tr>
@@ -276,6 +278,7 @@ SMOKE_TEST_URL=https://your-site.example.com task ss:reliability:smoke</code></p
   <ul>
     <li><a href="index.html" aria-current="page">Reliability Testing</a></li>
     <li><a href="accessibility.html">Accessibility Monitoring</a></li>
+    <li><a href="agent-markdown.html">Markdown for Agents Check</a></li>
     <li><a href="cwv.html">Core Web Vitals</a></li>
     <li><a href="e2e.html">E2E Journeys</a></li>
     <li><a href="llms-txt.html">llms.txt AI-Discoverability Check</a></li>

@@ -32,6 +32,7 @@ from typing import Callable, Optional
 
 from slopstopper.checks import (
     accessibility,
+    agent_markdown,
     api_headers,
     api_health,
     api_latency,
@@ -69,6 +70,7 @@ REGISTRY: dict[str, Callable[[Optional[list[str]]], int]] = {
     "hygiene:openapi": openapi.run,
     "hygiene:privacy": privacy.run,
     "reliability:accessibility": accessibility.run,
+    "reliability:agent-markdown": agent_markdown.run,
     "reliability:api-health": api_health.run,
     "reliability:api-latency": api_latency.run,
     "reliability:broken-links": broken_links.run,

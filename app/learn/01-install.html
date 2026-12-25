@@ -71,7 +71,7 @@
 <h2 id="why-this-lesson">Why this lesson</h2>
 <p>Adopters meet the installer first, and an installer that drops thirty files into a repo is itself a kind of slop unless every one of them can be explained. The suite earns the files by making each one answer a question you will ask later: where does a check run (the workflow), how do I run it here (the shim), which version runs (the pin), what does this repo configure (one YAML file), and where did the output go (one report directory). This lesson is the tour, so nothing in the repo is a mystery afterwards.</p>
 <p>The installer is the CLI: <code>slopstopper install</code> writes the suite from the files its own wheel carries, so the shims and workflows a repo gets are the ones the CLI that wrote them knows. The <code>install.sh</code> one-liner on the README does one thing on top: it pins <code>slopstopper-cli</code> in <code>mise.toml</code> and installs that version through <a href="https://mise.jdx.dev" rel="noopener noreferrer">mise</a>, then hands over to the same command. mise pins the CLI per repo, so two repos can run two versions and CI runs the same one you do; <code>task</code> comes from the same pin file, because <code>task ss:&lt;category&gt;:&lt;check&gt;</code> is the one command people, agents and CI all run.</p>
-<p>A <strong>profile</strong> names the repo's shape and switches off the checks that shape has no use for: <code>ui</code> (a site, every check), <code>api</code> (no pages to render, so the nine browser checks and the privacy statement are dropped), <code>library</code> (nothing deployed, so everything that needs a URL goes). The installer only ever subtracts, and <code>workflows.enabled</code> takes one check back. Lesson 19 goes deeper; here you pick <code>ui</code> and look at what it means.</p>
+<p>A <strong>profile</strong> names the repo's shape and switches off the checks that shape has no use for: <code>ui</code> (a site, every check), <code>api</code> (no pages to render, so the ten browser checks and the privacy statement are dropped), <code>library</code> (nothing deployed, so everything that needs a URL goes). The installer only ever subtracts, and <code>workflows.enabled</code> takes one check back. Lesson 19 goes deeper; here you pick <code>ui</code> and look at what it means.</p>
 <h2 id="you-will-need">You will need</h2>
 <ul>
   <li>The demo repo from the <a href="../learn.html">syllabus</a>, with the CLI on PATH. Lantern is a repo that already has content, which is the common case: the suite is added to something, not the other way round.</li>
@@ -85,7 +85,7 @@
 ✅ Taskfile.yml installed
 ℹ️  .slopstopper.yml: profile already 'ui'
 ✅ slopstopper-cli &lt;this CLI's version&gt; pinned in mise.toml
-✅ 28 workflow(s) installed, 0 refreshed, 0 previously-deleted skipped
+✅ 29 workflow(s) installed, 0 refreshed, 0 previously-deleted skipped
 ✅ composite actions refreshed under .github/actions/ (ss-playwright, ss-resolve-url, ss-setup)
 ℹ️  profile 'ui': 4 workflow(s) not installed for this repo shape (0 removed from a previous install)
 ✅ Added devDependencies: markdownlint-cli
@@ -195,7 +195,7 @@ git config --unset core.hooksPath</code></pre></div>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>slopstopper install --profile library --no-topic | grep 'workflow(s)'
 slopstopper profile show
 git checkout .gitignore .slopstopper.yml package.json &amp;&amp; git clean -fdq &amp;&amp; git config --unset core.hooksPath</code></pre></div>
-<p>The installer line reads <code>15 workflow(s) installed</code> and <code>17 workflow(s) not installed</code>, and <code>profile show</code> lists those seventeen with the reason <code>(profile)</code>: the nine browser checks, DAST, the HTTPS redirect check, CSP exceptions, the privacy statement and the four API checks, which is everything that needs a URL or a served page. What remains is the static layer: SAST, secrets, dependency CVEs, review and licences, complexity, the four docs checks. The last line puts the demo back, including the <code>profile: library</code> the flag wrote into its config.</p>
+<p>The installer line reads <code>15 workflow(s) installed</code> and <code>18 workflow(s) not installed</code>, and <code>profile show</code> lists those eighteen with the reason <code>(profile)</code>: the ten browser checks, DAST, the HTTPS redirect check, CSP exceptions, the privacy statement and the four API checks, which is everything that needs a URL or a served page. What remains is the static layer: SAST, secrets, dependency CVEs, review and licences, complexity, the four docs checks. The last line puts the demo back, including the <code>profile: library</code> the flag wrote into its config.</p>
   </div>
 </details>
 <h2 id="going-further">Going further</h2>
