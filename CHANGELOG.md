@@ -4,6 +4,18 @@ All notable changes to **slopstopper-cli** are documented here. The format follo
 
 The release workflow (`.github/workflows/ss-release.yml`) reads the section matching the pushed tag and posts it as the GitHub Release notes. To cut a release: bump `version` in `cli/pyproject.toml` and `__version__` in `cli/slopstopper/__init__.py`, move the `## [Unreleased]` block down to a new `## [X.Y.Z] - YYYY-MM-DD`, push a `vX.Y.Z` tag.
 
+## [0.35.0](https://github.com/hungovercoders/slopstopper/compare/v0.34.0...v0.35.0) (2026-12-25)
+
+
+### Features
+
+* **cli:** `slopstopper markdown build` writes a markdown twin beside every HTML page, and slopstopper.dev uses it ([#713](https://github.com/hungovercoders/slopstopper/issues/713)) ([699af82](https://github.com/hungovercoders/slopstopper/commit/699af82611b72e410bb9e159019c2653627e208c))
+
+
+### Bug Fixes
+
+* **licences:** use forward slashes for report and diagnostic paths on Windows ([#714](https://github.com/hungovercoders/slopstopper/issues/714)) ([2e63b22](https://github.com/hungovercoders/slopstopper/commit/2e63b22f4b94b9206c61dd98f3eba6a5bfae5ac5))
+
 ## [0.34.0](https://github.com/hungovercoders/slopstopper/compare/v0.33.0...v0.34.0) (2026-12-25)
 
 
