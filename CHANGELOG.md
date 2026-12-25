@@ -4,6 +4,13 @@ All notable changes to **slopstopper-cli** are documented here. The format follo
 
 The release workflow (`.github/workflows/ss-release.yml`) reads the section matching the pushed tag and posts it as the GitHub Release notes. To cut a release: bump `version` in `cli/pyproject.toml` and `__version__` in `cli/slopstopper/__init__.py`, move the `## [Unreleased]` block down to a new `## [X.Y.Z] - YYYY-MM-DD`, push a `vX.Y.Z` tag.
 
+## [0.34.0](https://github.com/hungovercoders/slopstopper/compare/v0.33.0...v0.34.0) (2026-12-25)
+
+
+### Features
+
+* **reliability:** agent readiness — AI agents in robots.txt, content without JavaScript, markdown per page ([#711](https://github.com/hungovercoders/slopstopper/issues/711)) ([f3ac56d](https://github.com/hungovercoders/slopstopper/commit/f3ac56ddaa2939e5536d53a79629baa4d59d3cc2))
+
 ## [0.33.0](https://github.com/hungovercoders/slopstopper/compare/v0.32.0...v0.33.0) (2026-12-25)
 
 
