@@ -1,0 +1,120 @@
+{
+  "name": "slopstopper",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": {
+    "ref_name": {
+      "include": [
+        "~DEFAULT_BRANCH"
+      ],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "required_status_checks": [
+          {
+            "context": "label",
+            "integration_id": 15368
+          },
+          {
+            "context": "Check Code Complexity with Lizard",
+            "integration_id": 15368
+          },
+          {
+            "context": "CSP Exceptions Drift Check",
+            "integration_id": 15368
+          },
+          {
+            "context": "check-docs-accuracy",
+            "integration_id": 15368
+          },
+          {
+            "context": "check-docs-size",
+            "integration_id": 15368
+          },
+          {
+            "context": "check-docs-structure",
+            "integration_id": 15368
+          },
+          {
+            "context": "Entry-File Budget Check",
+            "integration_id": 15368
+          },
+          {
+            "context": "Privacy Statement Check",
+            "integration_id": 15368
+          },
+          {
+            "context": "Accessibility Audit (axe-core / WCAG 2.1 AA)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Broken Links Check",
+            "integration_id": 15368
+          },
+          {
+            "context": "Core Web Vitals (Lighthouse CI)",
+            "integration_id": 15368
+          },
+          {
+            "context": "E2E journeys (Playwright)",
+            "integration_id": 15368
+          },
+          {
+            "context": "llms.txt AI-discoverability audit",
+            "integration_id": 15368
+          },
+          {
+            "context": "robots.txt discoverability audit",
+            "integration_id": 15368
+          },
+          {
+            "context": "SEO Metatag Audit (OpenGraph + Twitter Card + canonical)",
+            "integration_id": 15368
+          },
+          {
+            "context": "sitemap completeness audit",
+            "integration_id": 15368
+          },
+          {
+            "context": "smoke-test",
+            "integration_id": 15368
+          },
+          {
+            "context": "Dynamic Application Security Testing with OWASP ZAP",
+            "integration_id": 15368
+          },
+          {
+            "context": "HTTP to HTTPS redirect + HSTS audit",
+            "integration_id": 15368
+          },
+          {
+            "context": "Judge dependency licences",
+            "integration_id": 15368
+          },
+          {
+            "context": "Static Application Security Testing with Semgrep",
+            "integration_id": 15368
+          },
+          {
+            "context": "Detect Secrets with Gitleaks",
+            "integration_id": 15368
+          },
+          {
+            "context": "Scan Dependencies with Trivy",
+            "integration_id": 15368
+          },
+          {
+            "context": "dependency-review",
+            "integration_id": 15368
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -46,11 +46,12 @@ slopstopper doctor [--json]                    # verify external tools are insta
 slopstopper profile {list, show, expand <n>, disabled, detect} [--json]   # project-shape profile (ui / api / library)
 slopstopper cloudflare preview-url <sha>       # a commit's Workers Builds preview URL, from Cloudflare's PR comment on stdin
 slopstopper demo [--out <dir>] [--force] [--json]   # write a small demo repo that two checks fail on, to try the suite
+slopstopper ruleset [--check] [--apply] [--source {actions,any}] [--json]   # a GitHub ruleset that requires the installed checks before a merge
 slopstopper install [<dir>] [--profile <n>] [--no-task] [--no-skills] [--no-hooks] [--no-topic] [--only skills]   # write the suite (or just the skills) into a repo from this CLI's own wheel
 slopstopper --quiet …                          # suppress decorative output (CI logs)
 ```
 
-On `run`, `doctor`, `profile`, `config get`, `checks list` and `demo`, `--json` prints one JSON value and nothing else on stdout (`run` sends the check's own output to stderr), so a script or an agent reads a verdict without parsing the decorated text. The shapes are a contract, documented with the exit codes in [`docs/contributing/README.md`](https://github.com/hungovercoders/slopstopper/blob/main/docs/contributing/README.md).
+On `run`, `doctor`, `profile`, `config get`, `checks list`, `demo` and `ruleset`, `--json` prints one JSON value and nothing else on stdout (`run` sends the check's own output to stderr), so a script or an agent reads a verdict without parsing the decorated text. The shapes are a contract, documented with the exit codes in [`docs/contributing/README.md`](https://github.com/hungovercoders/slopstopper/blob/main/docs/contributing/README.md).
 
 `slopstopper` with no args prints a banner of the commands above plus a quick-start block.
 
@@ -81,6 +82,7 @@ This workflow is slopstopper-internal. It is **not** part of the distributed `ss
 - `slopstopper/discovery.py` resolves the pages to audit for reliability checks
 - `slopstopper/profiles.py` holds the project-shape profiles. It resolves which workflows a repo carries with `(profile.disables − workflows.enabled) ∪ workflows.disabled` (explicit `workflows.disabled` wins if the same workflow is listed in both), plus the check → workflow map. `slopstopper install` resolves the workflow set through it, so it is the only implementation
 - `slopstopper/suite.py` names every file the suite ships (workflows, actions, shims, seeds, hook, skills); `hatch_build.py` copies them from the repository root into the sdist and the wheel under `slopstopper/data/suite/`, and an editable install reads the checkout
+- `slopstopper/ruleset.py` is `slopstopper ruleset`: it reads the installed workflows' job names and writes, compares or applies the ruleset that requires them
 - `slopstopper/installer.py` is `slopstopper install`: it writes that suite into a repo, seeds the mise pin with its own version when there is none, and refreshes slopstopper-owned files on a re-run
 - `slopstopper/checks/` holds one module per check; the registry is in `__init__.py`
 - `slopstopper/data/` holds the bundled Playwright specs, lighthouserc dev/prod, server.js and `profiles.json`

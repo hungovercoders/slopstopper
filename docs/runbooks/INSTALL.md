@@ -142,6 +142,8 @@ bash install.sh --upgrade-cli        # latest
 bash install.sh --cli-version X.Y.Z  # exact
 ```
 
+If the repo has a ruleset from `slopstopper ruleset`, a refresh rewrites its file when the checks change; apply it again in the same pull request ([RULESET.md](./RULESET.md)).
+
 Many repos? A fork of [slopstopper-steward](https://github.com/hungovercoders/slopstopper-steward) does this for each, one PR per repo ([STEWARD.md](../architecture/STEWARD.md)).
 
 To refresh only the Claude Code skills, run `curl -fsSL https://raw.githubusercontent.com/hungovercoders/slopstopper/main/install-skill.sh | bash`. [INSTALL_SKILLS.md](./INSTALL_SKILLS.md) has the detail.

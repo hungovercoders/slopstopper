@@ -35,7 +35,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from slopstopper import __version__, config, emit, output, profiles, suite, workflow_state
+from slopstopper import __version__, config, emit, output, profiles, ruleset, suite, workflow_state
 from slopstopper.templates import PACKAGE_DATA_DIR
 
 REPO_URL = "https://github.com/hungovercoders/slopstopper"
@@ -550,6 +550,24 @@ def apply_default_branch(target: Path) -> None:
         return
     changed = rewrite_default_branch(target, branch)
     output.success(f"Default branch is `{branch}`: {changed} workflow(s) now run on it where they named `{ASSUMED_BRANCH}`")
+
+
+def refresh_ruleset(target: Path) -> None:
+    """Keep a ruleset file the repo already has in step with the workflows
+    just written. The ruleset in force on GitHub is not touched: a check
+    this run removed stays required there until the file is applied, and
+    every pull request would wait for it, so say so. A repo without the
+    file gets none."""
+    state = ruleset.refresh_existing(target)
+    path = ruleset.RULESET_PATH.as_posix()
+    if state == "updated":
+        output.warn(f"{path} was rewritten: the checks this suite reports on a pull request changed.")
+        output.info("  The ruleset on GitHub still has the old list. Apply the new one (admin rights):")
+        output.info("    slopstopper ruleset --apply")
+        output.info("  or import the file again under Settings → Rules → Rulesets. Until then a pull")
+        output.info("  request can wait for a check that no longer runs.")
+    elif state.startswith("failed"):
+        output.warn(f"{path} could not be refreshed ({state.split(': ', 1)[-1]})")
 
 
 def installed_without_task(target: Path) -> bool:
@@ -1068,6 +1086,8 @@ def _print_next_steps(opts: Options) -> None:
         _line("    3. task --list")
         _line("    4. slopstopper badges          # generate README status badges (paste into README.md)")
         _line("    5. Open a PR and every check runs automatically.")
+        _line("    6. Optional, once they are green: slopstopper ruleset --apply")
+        _line("       makes them required before a merge (admin rights on the repo).")
     else:
         _line("  Installed in --no-task mode.")
         _line()
@@ -1080,6 +1100,8 @@ def _print_next_steps(opts: Options) -> None:
         _line("    2. slopstopper checks list      # see every check shipped")
         _line("    3. slopstopper badges           # generate README status badges (paste into README.md)")
         _line("    4. Open a PR and every check runs automatically.")
+        _line("    5. Optional, once they are green: slopstopper ruleset --apply")
+        _line("       makes them required before a merge (admin rights on the repo).")
     _line()
     _sep()
 
@@ -1214,6 +1236,7 @@ def _install_steps(root: Path, target: Path, opts: Options) -> None:
     seed_templates(root, target)
     refresh_gitignore_block(root, target)
     sweep_disabled(target, state.disabled)
+    refresh_ruleset(target)
     if opts.skills:
         install_skills(root, target)
     else:

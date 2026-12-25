@@ -169,6 +169,7 @@ slopstopper run hygiene:complexity            # underlying CLI if you skip Task<
 <p>Move the pin when ready (rewrites <code>mise.toml</code>; commit so CI matches). See <a href="upgrade-cli.html">UPGRADE_CLI.md</a>:</p>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>bash install.sh --upgrade-cli        # latest
 bash install.sh --cli-version X.Y.Z  # exact</code></pre></div>
+<p>If the repo has a ruleset from <code>slopstopper ruleset</code>, a refresh rewrites its file when the checks change; apply it again in the same pull request (<a href="ruleset.html">RULESET.md</a>).</p>
 <p>Many repos? A fork of <a href="https://github.com/hungovercoders/slopstopper-steward" rel="noopener noreferrer">slopstopper-steward</a> does this for each, one PR per repo (<a href="../architecture/steward.html">STEWARD.md</a>).</p>
 <p>To refresh only the Claude Code skills, run <code>curl -fsSL https://raw.githubusercontent.com/hungovercoders/slopstopper/main/install-skill.sh | bash</code>. <a href="install-skills.html">INSTALL_SKILLS.md</a> has the detail.</p>
 <h2 id="releases-and-provenance">Releases and provenance</h2>
@@ -180,6 +181,7 @@ bash install.sh --cli-version X.Y.Z  # exact</code></pre></div>
     <li><a href="index.html">Runbooks</a></li>
     <li><a href="install.html" aria-current="page">Adopting SlopStopper</a></li>
     <li><a href="install-skills.html">Install the SlopStopper Claude Code skills</a></li>
+    <li><a href="ruleset.html">Require the checks before a merge</a></li>
     <li><a href="upgrade-cli.html">Upgrade the pinned slopstopper-cli</a></li>
   </ul>
 </nav>

@@ -38,7 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/hungovercoders/slopstopper/main/ins
 
 ### What `install.sh` writes (and leaves alone)
 
-Three categories of write, in order of "how much trust to extend on re-run":
+Four categories of write, in order of "how much trust to extend on re-run":
 
 **Always overwritten (slopstopper-owned, safe to clobber):**
 
@@ -47,6 +47,10 @@ Three categories of write, in order of "how much trust to extend on re-run":
 - `mise.toml`, the `"pipx:slopstopper-cli"` + `task` + `node` pins (written via `mise use`); `slopstopper-cli` itself is installed/activated by mise at the **pinned** version. A plain re-run never bumps the CLI; `node` is seeded (`= "20"`) only when the repo doesn't already declare one; `--upgrade-cli` / `--cli-version` move the CLI pin
 - `<repo>/.claude/skills/slopstopper-install/` and `<repo>/.claude/skills/slopstopper-triage/`, each `SKILL.md` plus `references/`, replaced as a whole (at project level, with `--no-skills` to opt out)
 - `.githooks/pre-push`, the pre-push hygiene gate (opt out with `--no-hooks`). The *file* is always refreshed; the `core.hooksPath` **wiring** is only set when safe (the next list defines it), so it's left alone if the adopter runs their own hook manager
+
+**Rewritten only if it already exists:**
+
+- `.github/rulesets/slopstopper.json`, the ruleset file from `slopstopper ruleset` (Step 8). An install never creates it. A re-run replaces its list of required checks when the installed checks changed and leaves every other field alone; the ruleset on GitHub is not touched (the Refresh-only section covers re-applying it)
 
 **Seeded only if missing (adopter-owned, NEVER overwritten on re-run):**
 

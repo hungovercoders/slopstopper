@@ -108,6 +108,22 @@ If anything looks unfamiliar, check `Taskfile.ss.yml` for the `desc:` and `summa
 
 If new workflows did land and you want the README badges refreshed to match, re-run `slopstopper badges` and replace the existing Pipeline status block in `README.md`.
 
+### Re-apply the ruleset, if the repo has one
+
+```bash
+ls .github/rulesets/slopstopper.json 2>/dev/null && slopstopper ruleset --check
+```
+
+No file: the repo never made the checks required. Skip this, and offer it at Step 8 if the user has not been asked before.
+
+A file: the repo's ruleset requires the installed checks by name, and a refresh can add, remove or rename one. The installer has already rewritten the file when the list changed (it prints `.github/rulesets/slopstopper.json was rewritten`), but **the ruleset on GitHub still has the old list**. A check that no longer exists stays required there, and every pull request, this refresh's included, waits on it for ever as "Expected — Waiting for status to be reported". So, in this order:
+
+1. Show the user what changed: `git diff .github/rulesets/slopstopper.json` (the `+`/`-` contexts are the checks gained and lost).
+2. Commit the file with the refresh.
+3. Ask before applying, then `slopstopper ruleset --apply` (admin rights; it sends only the list of checks, so a bypass or enforcement set in GitHub's settings stays). A user without admin rights imports the file again under Settings → Rules → Rulesets, or asks someone who has them.
+
+A newly required check blocks the refresh pull request until it is green, which is the point; a check that was *removed* blocks it until step 3 is done, so do step 3 before expecting the pull request to merge.
+
 ### Clean up redundant artefacts
 
 Adopter repos should hold exactly the **expected set** of slopstopper artefacts plus their own customisations and nothing more. Anything outside that set is noise: a former skill that's been folded into another, an old `ss-*-check.yml` that's been renamed upstream, a `.ss/` file that moved into the CLI wheel. Keep the working tree tidy on every refresh.

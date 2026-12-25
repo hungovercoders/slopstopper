@@ -7,12 +7,11 @@ name: SlopStopper · Hygiene - Documentation Structure Check
 # Docs: docs/hygiene/README.md.
 
 on:
+  # Every pull request, with no `paths:` filter: a workflow that starts
+  # only on some pull requests cannot be a required check, because the
+  # others would wait for it for ever (`slopstopper ruleset`). The job
+  # takes seconds.
   pull_request:
-    paths:
-      - 'docs/**'
-      - 'AGENTS.md'
-      - '.slopstopper.yml'
-      - '.github/workflows/ss-hygiene-docs-structure-check.yml'
   push:
     branches:
       - main

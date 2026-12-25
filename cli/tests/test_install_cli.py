@@ -1058,3 +1058,63 @@ def test_a_plain_re_run_over_a_no_task_install_says_it_rewrote_the_workflows(tmp
     plain = _run_install(target, args=["--no-hooks", "--no-skills"])
     assert plain.returncode == 0
     assert "wrote them back to `task ss:*`" in plain.stdout + plain.stderr
+
+
+# ── the ruleset file follows the installed checks ────────────────
+
+
+def _ruleset(target: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "slopstopper", "ruleset", *args], cwd=target, capture_output=True, text=True,
+    )
+
+
+def _required(target: Path) -> list[str]:
+    data = json.loads((target / ".github/rulesets/slopstopper.json").read_text())
+    return [check["context"] for check in data["rules"][0]["parameters"]["required_status_checks"]]
+
+
+def test_an_install_writes_no_ruleset_but_says_how_to_get_one(tmp_path):
+    """A ruleset changes who can merge, so it is the adopter's to ask for."""
+    target = _make_minimal_target(tmp_path)
+    result = _run_install(target, args=["--no-hooks", "--no-skills"])
+    assert result.returncode == 0, result.stderr
+    assert not (target / ".github/rulesets").exists()
+    assert "slopstopper ruleset --apply" in result.stdout
+
+
+def test_every_installed_check_can_be_required(tmp_path):
+    """What an adopter gets, not what this repository holds: after the
+    default-branch and profile handling, nothing is left out."""
+    target = _make_minimal_target(tmp_path)
+    assert _run_install(target, args=["--no-hooks", "--no-skills"]).returncode == 0
+    result = _ruleset(target, "--json")
+    assert result.returncode == 0, result.stdout + result.stderr
+    data = json.loads(result.stdout)
+    assert data["left_out"] == []
+    assert {row["workflow"] for row in data["required"]} == {
+        name for name in _installed(target)
+        if re.search(r"^  pull_request(_target)?:", (target / ".github/workflows" / name).read_text(), re.M)
+    }
+
+
+def test_a_refresh_that_drops_checks_rewrites_the_ruleset_file_and_says_to_apply_it(tmp_path):
+    """The ruleset in force would otherwise keep requiring a check that no
+    longer runs, and every pull request would wait for it."""
+    target = _make_minimal_target(tmp_path)
+    assert _run_install(target, args=["--no-hooks", "--no-skills"]).returncode == 0
+    assert _ruleset(target).returncode == 0
+    before = _required(target)
+    assert "smoke-test" in before
+
+    again = _run_install(target, args=["--no-hooks", "--no-skills"])
+    assert "was rewritten" not in again.stdout + again.stderr, "an unchanged suite leaves the file alone"
+    assert _required(target) == before
+
+    dropped = _run_install(target, args=["--no-hooks", "--no-skills", "--profile", "library"])
+    assert dropped.returncode == 0, dropped.stderr
+    said = dropped.stdout + dropped.stderr
+    assert ".github/rulesets/slopstopper.json was rewritten" in said and "slopstopper ruleset --apply" in said
+    after = _required(target)
+    assert "smoke-test" not in after and set(after) < set(before)
+    assert _ruleset(target, "--check").returncode == 0

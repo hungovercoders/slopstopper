@@ -154,6 +154,11 @@
     <priority>0.5</priority>
   </url>
   <url>
+    <loc>https://slopstopper.dev/docs/runbooks/ruleset.html</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://slopstopper.dev/docs/runbooks/upgrade-cli.html</loc>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>

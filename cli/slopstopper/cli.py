@@ -54,8 +54,14 @@ Subcommands:
         [--json]                    site with the AGENTS.md-first layout on
                                     which a few hygiene checks fail on purpose,
                                     for the course, the tapes and the evals.
+  ruleset [--check] [--apply]       Write .github/rulesets/slopstopper.json: a
+        [--source {actions,any}]    GitHub ruleset that requires the check of
+        [--json]                    every installed ss-* workflow before a merge
+                                    into the default branch. --check compares
+                                    without writing; --apply creates or updates
+                                    it on GitHub with gh (admin rights needed).
 
-`run`, `doctor`, `profile`, `config get`, `checks list` and `demo` take `--json`
+`run`, `doctor`, `profile`, `config get`, `checks list`, `demo` and `ruleset` take `--json`
 and then print one JSON value and nothing else on stdout, so a skill, a
 workflow or a script can read it without parsing the decorated text. The
 shapes are a public contract, documented next to the exit codes in
@@ -90,6 +96,7 @@ from slopstopper import (
     installer,
     output,
     profiles,
+    ruleset as ruleset_mod,
     templates,
     workflow_state,
 )
@@ -183,6 +190,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_profile(sub)
     _add_cloudflare(sub)
     _add_demo(sub)
+    _add_ruleset(sub)
     _add_install(sub)
 
     return parser
@@ -667,6 +675,7 @@ _DISPATCHERS = {
         skills=not a.no_skills, hooks=not a.no_hooks, topic=not a.no_topic, only=a.only,
     )),
     "demo":      lambda a: _dispatch_demo(a.out, force=a.force, as_json=a.json),
+    "ruleset":   lambda a: ruleset_mod.command(check=a.check, apply_it=a.apply, source=a.source, as_json=a.json),
 }
 
 
@@ -701,6 +710,53 @@ def _add_demo(sub) -> None:
     p.add_argument(
         "--json", action="store_true",
         help="print one JSON object ({out, written, skipped, failures}, or {error}) on stdout",
+    )
+
+
+def _add_ruleset(sub) -> None:
+    p = sub.add_parser(
+        "ruleset",
+        help="Write (and optionally apply) a GitHub ruleset that requires the installed checks before a merge",
+        description=(
+            f"Write {ruleset_mod.RULESET_PATH.as_posix()}: a GitHub repository ruleset on the\n"
+            "default branch that requires the check of every installed ss-*.yml workflow\n"
+            "before a pull request can merge. The list is read from the workflows on\n"
+            "disk, so it follows the repo's profile; a workflow whose check cannot be\n"
+            "relied on to report on every pull request (a `paths:` filter, a matrix, a\n"
+            "computed job name) is left out and named.\n\n"
+            "Nothing changes on GitHub until the ruleset is applied: with --apply (gh,\n"
+            "admin rights on the repo), or by importing the file under Settings → Rules\n"
+            "→ Rulesets. Once it is in force, a commit reaches the default branch only\n"
+            "through a pull request whose required checks passed, direct pushes included.\n\n"
+            "Slopstopper owns the list of checks and nothing else. A re-run keeps every\n"
+            "other field of the file, and --apply on an existing ruleset sends only the\n"
+            "rules, so a bypass or another rule you added stays. Run it again after any\n"
+            "refresh that adds, removes or renames a check.\n\n"
+            "Exit codes: 0 written, matching (--check) or applied; 1 the file is out of\n"
+            "date (--check); 2 nothing to require, no file to compare, or GitHub refused."
+        ),
+        epilog=(
+            "Examples:\n"
+            "  slopstopper ruleset              # write or refresh the file\n"
+            "  slopstopper ruleset --check      # is the file still in step?\n"
+            "  slopstopper ruleset --apply      # write it, then create/update it on GitHub\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="write nothing; exit 1 when the file is out of date with the installed workflows")
+    mode.add_argument("--apply", action="store_true", help="after writing the file, create or update the ruleset on GitHub with gh")
+    p.add_argument(
+        "--source", choices=["actions", "any"], default=None,
+        help=(
+            "actions: each check must come from the GitHub Actions app (the default for a new file). "
+            "any: accept the name from any source, for GitHub Enterprise Server, whose app id differs. "
+            "Omitted, an existing file keeps what it has"
+        ),
+    )
+    p.add_argument(
+        "--json", action="store_true",
+        help="print one JSON object ({path, exists, current, written, applied, required, left_out, added, removed}, or {error}) on stdout",
     )
 
 
