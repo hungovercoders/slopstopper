@@ -27,14 +27,18 @@ Each exception is a `### /path` heading under `## Exceptions` followed by these 
 | Field | Purpose |
 | --- | --- |
 | `**Origin allowed:**` | One or more origins added to the CSP for this path |
-| `**Directives added:**` | Which CSP directives changed (script-src, frame-src, style-src, …) |
+| `**Directives added:**` | Which CSP directives changed (script-src, frame-src, style-src, …), with what each now allows |
 | `**Loader SRI:**` | `sha384-…` hash of the external script, or `n/a` if SRI is not applicable / unsupported |
 | `**Why:**` | One sentence on what feature this enables and why a third-party is required |
 | `**Approved by:**` | PR number where this was reviewed |
 | `**Data leaving site:**` | What visitor data the third-party will receive (IP, UA, GitHub identity, page URL, etc.) |
 | `**Refresh policy:**` | When and how to update the SRI hash |
 
-The check parser is literal, so keep the field labels exactly as above.
+The check parser is literal, so keep the field labels exactly as above, and give every field a value.
+
+Between them the first two fields list everything the path's policy allows beyond `'self'`, written as the policy writes it: an origin, a bare host (`cdn.example.com`), a scheme (`data:`, `https:`), `*`, or a keyword such as `'unsafe-inline'`. One that is allowed and not listed is drift.
+
+A `### /*` entry is checked the same way against the site-wide policy. It is optional, and it has a cost: see [Site-wide baseline](https://slopstopper.dev/docs/security/csp-exceptions.html#site-wide-baseline).
 
 ## Computing an SRI hash
 

@@ -11,6 +11,20 @@ import pytest
 from slopstopper.checks import secrets
 
 
+@pytest.fixture(autouse=True)
+def a_repo_with_history(request, monkeypatch):
+    """Most tests here fake the scan in a bare temp directory. The check
+    asks git for a commit first, so say there is one unless a test asks
+    for `real_git`."""
+    if "real_git" not in request.fixturenames:
+        monkeypatch.setattr(secrets, "_has_commit", lambda: True)
+
+
+@pytest.fixture
+def real_git():
+    """Ask for this to have `_has_commit` put the question to git."""
+
+
 SAMPLE_FINDINGS = [
     {
         "RuleID": "aws-access-key",
@@ -115,6 +129,7 @@ def test_run_clean_path_when_no_findings(monkeypatch, isolated_cwd, capsys):
     def fake_gitleaks():
         secrets.REPORT_DIR.mkdir(parents=True, exist_ok=True)
         secrets.REPORT_JSON.write_text("null")
+        return 0
 
     monkeypatch.setattr(secrets, "_gitleaks_available", lambda: True)
     monkeypatch.setattr(secrets, "_run_gitleaks", fake_gitleaks)
@@ -132,6 +147,7 @@ def test_run_with_findings_returns_one(monkeypatch, isolated_cwd, capsys):
     def fake_gitleaks():
         secrets.REPORT_DIR.mkdir(parents=True, exist_ok=True)
         secrets.REPORT_JSON.write_text(json.dumps(SAMPLE_FINDINGS))
+        return 1
 
     monkeypatch.setattr(secrets, "_gitleaks_available", lambda: True)
     monkeypatch.setattr(secrets, "_run_gitleaks", fake_gitleaks)
@@ -204,6 +220,7 @@ def test_run_rewrites_the_json_on_disk_without_secret_values(monkeypatch, isolat
     def fake_gitleaks():
         secrets.REPORT_DIR.mkdir(parents=True, exist_ok=True)
         secrets.REPORT_JSON.write_text(json.dumps([RAW_FINDING]))
+        return 1
 
     monkeypatch.setattr(secrets, "_gitleaks_available", lambda: True)
     monkeypatch.setattr(secrets, "_run_gitleaks", fake_gitleaks)
@@ -229,6 +246,7 @@ def test_run_scrubs_a_malformed_report_and_fails_closed(monkeypatch, isolated_cw
     def fake_gitleaks():
         secrets.REPORT_DIR.mkdir(parents=True, exist_ok=True)
         secrets.REPORT_JSON.write_text('[{"Secret": "' + PLANTED_KEY + '"')  # truncated
+        return 1
 
     monkeypatch.setattr(secrets, "_gitleaks_available", lambda: True)
     monkeypatch.setattr(secrets, "_run_gitleaks", fake_gitleaks)
@@ -249,6 +267,7 @@ def test_run_scrubs_a_report_that_is_not_utf8_and_fails_closed(monkeypatch, isol
     def fake_gitleaks():
         secrets.REPORT_DIR.mkdir(parents=True, exist_ok=True)
         secrets.REPORT_JSON.write_bytes(b'\xff\xfe[{"Secret": "' + PLANTED_KEY.encode() + b'"}]')
+        return 1
 
     monkeypatch.setattr(secrets, "_gitleaks_available", lambda: True)
     monkeypatch.setattr(secrets, "_run_gitleaks", fake_gitleaks)
@@ -268,6 +287,7 @@ def test_run_removes_a_report_it_cannot_rewrite(monkeypatch, isolated_cwd):
         secrets.REPORT_DIR.mkdir(parents=True, exist_ok=True)
         secrets.REPORT_JSON.write_text(json.dumps([RAW_FINDING]))
         monkeypatch.setattr(secrets, "REPORT_JSON", Unwritable(secrets.REPORT_JSON))
+        return 1
 
     monkeypatch.setattr(secrets, "_gitleaks_available", lambda: True)
     monkeypatch.setattr(secrets, "_run_gitleaks", fake_gitleaks)
@@ -291,7 +311,8 @@ def test_run_gitleaks_redacts_at_the_source(monkeypatch, isolated_cwd):
     so no unredacted bytes exist even if the check dies before the rewrite."""
     seen = {}
     monkeypatch.setattr(
-        secrets.subprocess, "run", lambda argv, **kw: seen.setdefault("argv", argv)
+        secrets.subprocess, "run",
+        lambda argv, **kw: subprocess.CompletedProcess(seen.setdefault("argv", argv), 0),
     )
     secrets._run_gitleaks()
     assert "--redact" in seen["argv"]
@@ -307,7 +328,7 @@ def test_write_redacted_json_does_not_create_a_file_gitleaks_never_wrote(isolate
     shutil.which("gitleaks") is None or shutil.which("git") is None,
     reason="gitleaks and git must both be on PATH",
 )
-def test_real_gitleaks_output_is_redacted_end_to_end(isolated_cwd):
+def test_real_gitleaks_output_is_redacted_end_to_end(isolated_cwd, real_git):
     """Plant a token, run the real binary, prove it never reaches disk."""
     planted = PLANTED_KEY
     # Hermetic: a contributor's global commit.gpgsign / defaultBranch must
@@ -340,7 +361,7 @@ def test_real_gitleaks_output_is_redacted_end_to_end(isolated_cwd):
 
 def test_run_returns_two_when_gitleaks_writes_no_report(monkeypatch, isolated_cwd, capsys):
     monkeypatch.setattr(secrets, "_gitleaks_available", lambda: True)
-    monkeypatch.setattr(secrets, "_run_gitleaks", lambda: None)
+    monkeypatch.setattr(secrets, "_run_gitleaks", lambda: 1)
     assert secrets.run() == 2
     assert "did not complete" in capsys.readouterr().out
     assert "Scan did not complete" in secrets.REPORT_MD.read_text()
@@ -351,5 +372,85 @@ def test_a_previous_runs_report_cannot_stand_in_for_this_one(monkeypatch, isolat
     secrets.REPORT_DIR.mkdir(parents=True, exist_ok=True)
     secrets.REPORT_JSON.write_text("[]")
     monkeypatch.setattr(secrets, "_gitleaks_available", lambda: True)
-    monkeypatch.setattr(secrets.subprocess, "run", lambda argv, **kw: None)  # writes nothing
+    monkeypatch.setattr(
+        secrets.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 1)
+    )  # writes nothing
     assert secrets.run() == 2
+
+
+# ── nothing to scan, or a scan cut short ─────────────────────────
+
+GIT = [
+    "git", "-c", "user.email=t@t", "-c", "user.name=t",
+    "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main",
+]
+needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git must be on PATH")
+
+
+def _scan_must_not_start(monkeypatch):
+    monkeypatch.setattr(secrets, "_gitleaks_available", lambda: True)
+    monkeypatch.setattr(
+        secrets, "_run_gitleaks", lambda: pytest.fail("gitleaks ran with no history to read")
+    )
+
+
+@needs_git
+def test_a_directory_that_is_not_a_git_repo_is_not_a_clean_scan(monkeypatch, isolated_cwd, capsys, real_git):
+    """gitleaks logs `0 commits scanned`, writes `[]` and exits 0 here,
+    whatever the files hold. That is not a verdict."""
+    (isolated_cwd / "config.env").write_text(f"GITHUB_TOKEN={PLANTED_KEY}\n")
+    _scan_must_not_start(monkeypatch)
+    assert secrets.run() == 2
+    assert "did not complete" in capsys.readouterr().out
+    assert "no commit to scan" in secrets.REPORT_MD.read_text()
+
+
+@needs_git
+def test_a_repo_before_its_first_commit_is_not_a_clean_scan(monkeypatch, isolated_cwd, real_git):
+    subprocess.run([*GIT, "init", "-q", "."], check=True)
+    (isolated_cwd / "config.env").write_text(f"GITHUB_TOKEN={PLANTED_KEY}\n")
+    subprocess.run([*GIT, "add", "-A"], check=True)
+    _scan_must_not_start(monkeypatch)
+    assert secrets.run() == 2
+
+
+@needs_git
+def test_has_commit_follows_the_first_commit(isolated_cwd, real_git):
+    assert secrets._has_commit() is False
+    subprocess.run([*GIT, "init", "-q", "."], check=True)
+    assert secrets._has_commit() is False
+    (isolated_cwd / "a.txt").write_text("a\n")
+    subprocess.run([*GIT, "add", "-A"], check=True)
+    subprocess.run([*GIT, "commit", "-q", "-m", "first"], check=True)
+    assert secrets._has_commit() is True
+
+
+def test_no_git_on_path_means_no_commit(monkeypatch, real_git):
+    monkeypatch.setattr(secrets.shutil, "which", lambda _: None)
+    assert secrets._has_commit() is False
+
+
+@pytest.mark.parametrize("payload", ["[]", "null", ""])
+def test_an_empty_report_from_a_failed_scan_is_not_clean(monkeypatch, isolated_cwd, capsys, payload):
+    """A scan gitleaks cannot finish still writes its report, then exits 1."""
+    def partial_scan():
+        secrets.REPORT_DIR.mkdir(parents=True, exist_ok=True)
+        secrets.REPORT_JSON.write_text(payload)
+        return 1
+
+    monkeypatch.setattr(secrets, "_gitleaks_available", lambda: True)
+    monkeypatch.setattr(secrets, "_run_gitleaks", partial_scan)
+    assert secrets.run() == 2
+    assert "No secrets detected" not in capsys.readouterr().out
+    assert "exited 1 with an empty report" in secrets.REPORT_MD.read_text()
+
+
+def test_findings_from_a_scan_cut_short_still_fail_the_check(monkeypatch, isolated_cwd):
+    def partial_scan():
+        secrets.REPORT_DIR.mkdir(parents=True, exist_ok=True)
+        secrets.REPORT_JSON.write_text(json.dumps(SAMPLE_FINDINGS))
+        return 1
+
+    monkeypatch.setattr(secrets, "_gitleaks_available", lambda: True)
+    monkeypatch.setattr(secrets, "_run_gitleaks", partial_scan)
+    assert secrets.run() == 1

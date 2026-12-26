@@ -106,7 +106,8 @@ profile: ui
 #
 # Set source: null to skip the check entirely (use this if you manage
 # headers via framework middleware, platform config, etc., and want to
-# handle drift another way).
+# handle drift another way). A source that is set but missing is exit 2 in
+# CI and a noted skip locally: a renamed file must not switch the check off.
 headers:
   source: null
   # Adapter to use when parsing. Shipped:

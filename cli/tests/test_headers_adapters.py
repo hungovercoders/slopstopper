@@ -28,24 +28,39 @@ def test_json_adapter_parses_basic_shape(tmp_path):
     ]
 
 
-def test_json_adapter_returns_empty_for_non_list(tmp_path):
+def test_json_adapter_refuses_a_file_that_is_not_the_array(tmp_path):
+    """Another tool's shape used to parse as "no rules", so the drift check
+    passed a file it had not read."""
     path = tmp_path / "headers.json"
-    path.write_text(json.dumps({"oops": "object"}))
-    assert json_adapter.parse(path) == []
+    path.write_text(json.dumps({"headers": [{"source": "/(.*)", "headers": [{"key": "Content-Security-Policy", "value": "script-src *"}]}]}))
+    with pytest.raises(ValueError, match="holds a JSON dict, not the array"):
+        json_adapter.parse(path)
 
 
-def test_json_adapter_skips_malformed_entries(tmp_path):
-    payload = [
-        {"for": "/good", "values": {"Content-Security-Policy": "x"}},
-        "string-entry",
-        {"missing": "for"},
-        {"for": 123, "values": {}},
-        {"for": "/values-not-dict", "values": "x"},
-    ]
+@pytest.mark.parametrize(
+    "entry",
+    ["string-entry", {"missing": "for"}, {"for": 123, "values": {}}, {"for": "/values-not-dict", "values": "x"}],
+)
+def test_json_adapter_refuses_a_malformed_entry(tmp_path, entry):
     path = tmp_path / "headers.json"
-    path.write_text(json.dumps(payload))
-    rules = json_adapter.parse(path)
-    assert rules == [{"for": "/good", "csp": "x"}]
+    path.write_text(json.dumps([{"for": "/good", "values": {"Content-Security-Policy": "x"}}, entry]))
+    with pytest.raises(ValueError, match="entry 1 is not"):
+        json_adapter.parse(path)
+
+
+def test_json_adapter_reads_an_entry_with_no_values(tmp_path):
+    path = tmp_path / "headers.json"
+    path.write_text(json.dumps([{"for": "/a"}, {"for": "/b", "values": None}]))
+    assert json_adapter.parse(path) == [{"for": "/a", "csp": None}, {"for": "/b", "csp": None}]
+
+
+def test_adapters_find_the_header_whatever_its_case(tmp_path):
+    as_json = tmp_path / "headers.json"
+    as_json.write_text(json.dumps([{"for": "/x", "values": {"content-security-policy": "script-src https://a.example"}}]))
+    assert json_adapter.parse(as_json) == [{"for": "/x", "csp": "script-src https://a.example"}]
+    as_text = tmp_path / "_headers"
+    as_text.write_text("/x\n  CONTENT-SECURITY-POLICY: script-src https://a.example\n")
+    assert cloudflare_adapter.parse(as_text) == [{"for": "/x", "csp": "script-src https://a.example"}]
 
 
 # ── Cloudflare _headers adapter ────────────────────────────────────

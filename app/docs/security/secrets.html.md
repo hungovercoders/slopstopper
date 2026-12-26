@@ -37,7 +37,7 @@ What secrets detection checks: **hardcoded credentials** such as API keys, token
 The secrets workflow:
 
 - ✅ Runs automatically on every PR to `main` and push to `main`
-- ✅ Scans all files and full git history with Gitleaks
+- ✅ Scans every commit in the git history with Gitleaks. Uncommitted changes are not read, and with no commit to scan the check exits 2 (could not run), never clean
 - ✅ Posts findings as PR comments
 - ✅ Creates GitHub issues when secrets land on `main`
 - ✅ Fails PRs whenever secrets are detected (always blocking)

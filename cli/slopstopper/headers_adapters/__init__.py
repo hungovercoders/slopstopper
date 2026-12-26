@@ -13,6 +13,8 @@ Path is what the adopter named in `.slopstopper.yml` `headers.source`: a
 headers file, or for `meta` the built HTML root. A rule may also carry
 `missing: True` (a page with no policy); its `csp` is then None.
 Adapters do not validate the path's existence; the caller checks first.
+A file that is not in the adapter's format raises `ValueError`: read as
+"no rules", it would pass the drift check without having been checked.
 
 Built-in adapters live as submodules here. The plan-doc convention for
 adopter-supplied custom adapters is to drop a Python module under
@@ -25,9 +27,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from slopstopper.headers_adapters import cloudflare_adapter, json_adapter, meta_adapter
-from slopstopper.headers_adapters.csp import csp_origins
+from slopstopper.headers_adapters.csp import csp_open_sources, csp_origins, csp_sources
 
-__all__ = ["ADAPTERS", "csp_origins", "detect_format", "parse"]
+__all__ = ["ADAPTERS", "csp_open_sources", "csp_origins", "csp_sources", "detect_format", "parse"]
 
 
 ADAPTERS = {

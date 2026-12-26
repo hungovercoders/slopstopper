@@ -249,19 +249,21 @@ def _logs_enabled(host_config: Path) -> bool | None:
 
 def _csp_rules() -> tuple[list[dict], str | None, str | None]:
     """(rules, note, failure), with the same semantics as csp-exceptions:
-    no `headers.source` or a missing one is a skip of the third-party rule
-    (the note says so), except a built-HTML source missing in CI, which
-    is a failure to run; an unknown format or a file the adapter cannot
-    parse is a failure to run."""
+    no `headers.source` is a skip of the third-party rule, and so is a
+    missing one locally (the note says so); a configured source missing
+    in CI is a failure to run, and so is an unknown format or a file the
+    adapter cannot parse."""
     source = config.get("headers.source")
     if not source:
         return [], None, None
     path = Path(str(source))
     fmt = config.get("headers.format", "auto") or "auto"
     if not path.exists():
-        if _meta_source(path, fmt) and os.environ.get("GITHUB_ACTIONS") == "true":
+        if os.environ.get("GITHUB_ACTIONS") != "true":
+            return [], f"headers.source `{path}` does not exist, so the third-party rule was not applied", None
+        if _meta_source(path, fmt):
             return [], None, f"headers.source `{path}` is the built HTML and does not exist; build the site before this check runs"
-        return [], f"headers.source `{path}` does not exist, so the third-party rule was not applied", None
+        return [], None, f"headers.source `{path}` does not exist; point it at the file that sets the headers, or set it to null"
     if fmt not in {*headers_adapters.ADAPTERS, "auto"}:
         return [], None, f"headers.format `{fmt}` is not one of {', '.join(sorted(headers_adapters.ADAPTERS))} or auto"
     try:
@@ -284,8 +286,23 @@ def _third_party_origins(rules: list[dict]) -> set[str]:
     return origins
 
 
+def _open_sources(rules: list[dict]) -> dict[str, set[str]]:
+    """{directive: the sources in it that allow any origin}: `*`, `https:`.
+    The statement cannot name everyone those let a page reach."""
+    found: dict[str, set[str]] = {}
+    for rule in rules:
+        for directive in (rule.get("csp") or "").split(";"):
+            tokens = directive.split()
+            if not tokens or tokens[0].lower() not in FETCH_DIRECTIVES:
+                continue
+            anyone = headers_adapters.csp_open_sources(" ".join(tokens))
+            if anyone:
+                found.setdefault(tokens[0].lower(), set()).update(anyone)
+    return found
+
+
 def _hostname(origin: str) -> str:
-    host = re.sub(r"^https?://", "", origin).split("/")[0].split(":")[0].lower()
+    host = re.sub(r"^[a-z][a-z0-9+.-]*://", "", origin, flags=re.I).split("/")[0].split(":")[0].lower()
     return host.removeprefix("*.")
 
 
@@ -480,6 +497,11 @@ def _evaluate(root: Path, page: Path, host_config: tuple[Path, str] | None, rule
     names = [host_config[1]] if host_config else []
     names += [str(n) for n in config.get_list("privacy.hosts")]
     origins = _third_party_origins(rules)
+    for directive, anyone in sorted(_open_sources(rules).items()):
+        output.warn(
+            f"the CSP's `{directive}` allows any origin ({', '.join(sorted(anyone))}), so the third-party "
+            "rule cannot tell which services pages reach through it. List the hosts in the policy to have them checked."
+        )
     logs_on = _logs_enabled(host_config[0]) if host_config else False
     rel = page.relative_to(root) if page.is_absolute() else page
     issues = _check_names(text, names, rel)

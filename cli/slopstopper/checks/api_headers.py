@@ -17,6 +17,13 @@ What it probes, per configured path:
       actually enforced. Always a hard failure.
     - A wildcard origin on its own. Fine for a genuinely public
       read-only API, so it fails only unless `allow_wildcard_cors`.
+      Both wildcard tests run on the plain response and on the answer
+      to a request that carries an `Origin`: most CORS middleware sends
+      no `Access-Control-*` header at all until it sees one.
+    - `Access-Control-Allow-Origin: null`, asked for with `Origin: null`.
+      Sandboxed iframes and `data:` / `file:` documents all send that
+      origin, so allowing it allows any site that wraps its request in
+      one. Hard failure with credentials, advisory without.
     - An arbitrary Origin reflected back. The check sends a probe origin
       that nothing should trust; if it comes back in
       `Access-Control-Allow-Origin` alongside credentials, any site can
@@ -29,8 +36,9 @@ What it probes, per configured path:
       stopped matching.
 
   Transport + content
-    - `Strict-Transport-Security` on https origins (`require_hsts`).
-      Skipped for http/localhost, where HSTS is meaningless.
+    - `Strict-Transport-Security` on https origins (`require_hsts`),
+      judged as `security:https` judges it: present, with a `max-age`
+      above zero. Skipped for http/localhost, where HSTS is meaningless.
     - `X-Content-Type-Options: nosniff` (`require_nosniff`).
     - Implementation-leaking headers (`X-Powered-By`,
       `X-AspNet-Version`, a versioned `Server`). Advisory: they hand an
@@ -83,6 +91,7 @@ from pathlib import Path
 from slopstopper import config, output
 from slopstopper.checks import _http, _report
 from slopstopper.checks._contract import refuse_unsafe_url
+from slopstopper.checks.https import hsts_fault
 
 REPORT_DIR = Path(".ss/reports/api-headers")
 REPORT_MD = REPORT_DIR / "api-headers-report.md"
@@ -158,14 +167,45 @@ def _check_wildcard_cors(headers: dict, allow_wildcard: bool, issues: list[str],
         notes.append("wildcard CORS allowed by api.headers.allow_wildcard_cors")
 
 
-def _check_reflected_origin(url: str, issues: list[str], notes: list[str]) -> dict:
-    """Send an untrusted Origin and see whether it comes back allowed."""
+def _check_null_origin(url: str, issues: list[str], notes: list[str]) -> None:
+    """Send `Origin: null` and see whether it is allowed."""
+    try:
+        _, headers = _fetch_headers(url, "null")
+    except (urllib.error.URLError, TimeoutError):
+        notes.append("`Origin: null` probe could not be completed")
+        return
+    if _header(headers, "Access-Control-Allow-Origin").strip().lower() != "null":
+        return
+    if _header(headers, "Access-Control-Allow-Credentials").strip().lower() == "true":
+        issues.append(
+            "`Access-Control-Allow-Origin: null` is sent with credentials. A sandboxed iframe or "
+            "a `data:` document sends `Origin: null`, so any site can read authenticated "
+            "responses from this endpoint through one. Take `null` out of the allowlist"
+        )
+    else:
+        notes.append(
+            "`Access-Control-Allow-Origin: null` is allowed. Any site can send `Origin: null` "
+            "from a sandboxed iframe, so it is not an origin worth trusting"
+        )
+
+
+def _check_reflected_origin(
+    url: str, issues: list[str], notes: list[str], wildcard: bool | None = None
+) -> dict:
+    """Send an untrusted Origin and see whether it comes back allowed.
+
+    `wildcard` is `allow_wildcard_cors` when the plain response carried no
+    wildcard: the answer to a request with an `Origin` is then where one
+    would show, so the wildcard tests are run on it too.
+    """
     try:
         _, headers = _fetch_headers(url, PROBE_ORIGIN)
     except (urllib.error.URLError, TimeoutError):
         notes.append("origin-reflection probe could not be completed")
         return {}
 
+    if wildcard is not None:
+        _check_wildcard_cors(headers, wildcard, issues, notes)
     acao = _header(headers, "Access-Control-Allow-Origin").strip()
     credentials = _header(headers, "Access-Control-Allow-Credentials").strip().lower() == "true"
     if acao != PROBE_ORIGIN:
@@ -222,9 +262,9 @@ def _check_transport_headers(url: str, headers: dict, opts: dict, issues: list[s
     if opts["require_hsts"]:
         if not is_https:
             notes.append("HSTS not asserted because the target is http, where the header has no effect")
-        elif not _header(headers, "Strict-Transport-Security"):
+        elif fault := hsts_fault(_header(headers, "Strict-Transport-Security")):
             issues.append(
-                "`Strict-Transport-Security` is missing. Add it (e.g. "
+                f"{fault}. Send it with a `max-age` above zero (e.g. "
                 "`max-age=31536000; includeSubDomains`) or set api.headers.require_hsts: false"
             )
 
@@ -269,7 +309,11 @@ def _audit_path(url: str, base_path: str, path: str, opts: dict) -> dict:
         }
 
     _check_wildcard_cors(headers, opts["allow_wildcard_cors"], issues, notes)
-    _check_reflected_origin(target, issues, notes)
+    plain_wildcard = _header(headers, "Access-Control-Allow-Origin").strip() == "*"
+    _check_reflected_origin(
+        target, issues, notes, wildcard=None if plain_wildcard else opts["allow_wildcard_cors"]
+    )
+    _check_null_origin(target, issues, notes)
     origin_checks = _check_allowed_origins(target, opts["allowed_origins"], issues)
     _check_transport_headers(target, headers, opts, issues, notes)
 

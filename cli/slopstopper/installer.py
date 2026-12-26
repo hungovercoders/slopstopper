@@ -847,7 +847,32 @@ def install_skills(root: Path, target: Path, banner: bool = True) -> list[str]:
         output.info("  rm -rf " + " ".join(f"~/.claude/skills/{name}" for name in (*suite.SKILLS, *suite.OBSOLETE_SKILLS)))
     if failed:
         output.warn(f"Claude Code skills not fully installed: {', '.join(failed)}. Any installed copy was left as it was; re-run to retry.")
+    warn_about_claude_dir(target)
     return failed
+
+
+LOCAL_SETTINGS = ".claude/settings.local.json"
+
+
+def warn_about_claude_dir(target: Path) -> None:
+    """Say when git will not pick the skills up, and when it has picked up
+    Claude Code's per-machine settings. The `.gitignore` block re-includes
+    `.claude/skills/` and nothing above it, so an ignored `.claude/`
+    directory hides the skills: un-ignoring it from here would expose
+    whatever else it holds."""
+    if shutil.which("git") is None or _run(["git", "rev-parse", "--is-inside-work-tree"], target).stdout.strip() != "true":
+        return
+    probe = f"{suite.SKILLS_DIR}/{suite.SKILLS[0]}/SKILL.md"
+    # `-q` gives the verdict; `-v` also exits 0 for a negation that matched,
+    # so it is only asked which rule decided.
+    if _run(["git", "check-ignore", "-q", "--no-index", probe], target).returncode == 0:
+        rule = _run(["git", "check-ignore", "-v", "--no-index", probe], target).stdout.split("\t")[0].strip()
+        output.warn(f"git ignores {suite.SKILLS_DIR}/ here ({rule}), so the skills just installed will not be committed.")
+        output.info("  To track them and keep the rest of .claude/ ignored, ignore the directory's contents, not the directory:")
+        output.info("  write `.claude/*` where .gitignore has `.claude/`. The slopstopper block then re-includes .claude/skills/.")
+    if _run(["git", "ls-files", "--error-unmatch", LOCAL_SETTINGS], target).returncode == 0:
+        output.warn(f"{LOCAL_SETTINGS} is tracked by git. It is Claude Code's per-machine settings file and can hold environment values and permission grants.")
+        output.info(f"  If that was not meant: git rm --cached {LOCAL_SETTINGS}, then check what its history holds.")
 
 
 # ── the pre-push hook ────────────────────────────────────────────

@@ -124,17 +124,23 @@ def _header(headers: dict[str, str], name: str) -> str:
     return ""
 
 
-def _hsts_finding(headers: dict[str, str]) -> str | None:
-    """What is wrong with the response's HSTS header, or None."""
-    value = _header(headers, HSTS_HEADER)
+def hsts_fault(value: str) -> str | None:
+    """What is wrong with an HSTS header's value, or None. One judgement
+    for every check that asks for the header (`security:api-headers` too)."""
     if not value:
-        return f"`{HSTS_HEADER}` is missing from the https response. {HSTS_FIX}"
+        return f"`{HSTS_HEADER}` is missing from the https response"
     match = re.search(r"max-age\s*=\s*\"?(\d+)", value, re.I)
     if not match:
-        return f"`{HSTS_HEADER}: {value}` has no `max-age`, so browsers ignore it. {HSTS_FIX}"
+        return f"`{HSTS_HEADER}: {value}` has no `max-age`, so browsers ignore it"
     if int(match.group(1)) == 0:
-        return f"`{HSTS_HEADER}: {value}` switches HSTS off (`max-age=0`). {HSTS_FIX}"
+        return f"`{HSTS_HEADER}: {value}` switches HSTS off (`max-age=0`)"
     return None
+
+
+def _hsts_finding(headers: dict[str, str]) -> str | None:
+    """What is wrong with the response's HSTS header, or None."""
+    fault = hsts_fault(_header(headers, HSTS_HEADER))
+    return f"{fault}. {HSTS_FIX}" if fault else None
 
 
 def _redirect_finding(status: int, headers: dict[str, str], http_url: str, host: str) -> str | None:
