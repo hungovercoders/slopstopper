@@ -155,6 +155,99 @@ def test_bare_wildcard_is_permitted_when_opted_in(monkeypatch):
     assert any("allowed by api.headers.allow_wildcard_cors" in n for n in result["notes"])
 
 
+# Most CORS middleware answers only a request that carries an Origin: the
+# plain response has no Access-Control-* header at all.
+ONLY_WITH_ORIGIN = api_headers.PROBE_ORIGIN
+
+
+def test_a_wildcard_sent_only_in_answer_to_an_origin_is_found(monkeypatch):
+    _stub(monkeypatch, {
+        None: CLEAN_HTTPS,
+        "null": CLEAN_HTTPS,
+        ONLY_WITH_ORIGIN: {**CLEAN_HTTPS, "Access-Control-Allow-Origin": "*"},
+    })
+    result = api_headers._audit_path("https://api.example.com", "", "/health", _opts())
+    assert result["status"] == "fail"
+    assert sum("lets any site read" in i for i in result["issues"]) == 1
+
+
+def test_a_credentialed_wildcard_sent_only_in_answer_to_an_origin_always_fails(monkeypatch):
+    _stub(monkeypatch, {
+        None: CLEAN_HTTPS,
+        "null": CLEAN_HTTPS,
+        ONLY_WITH_ORIGIN: {
+            **CLEAN_HTTPS,
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Credentials": "true",
+        },
+    })
+    result = api_headers._audit_path(
+        "https://api.example.com", "", "/health", _opts(allow_wildcard_cors=True)
+    )
+    assert result["status"] == "fail"
+    assert any("Browsers reject this pair" in i for i in result["issues"])
+
+
+def test_a_wildcard_on_every_response_is_reported_once(monkeypatch):
+    _stub(monkeypatch, {None: {**CLEAN_HTTPS, "Access-Control-Allow-Origin": "*"}})
+    result = api_headers._audit_path("https://api.example.com", "", "/health", _opts())
+    assert sum("lets any site read" in i for i in result["issues"]) == 1
+    opted_in = api_headers._audit_path(
+        "https://api.example.com", "", "/health", _opts(allow_wildcard_cors=True)
+    )
+    assert sum("allowed by api.headers.allow_wildcard_cors" in n for n in opted_in["notes"]) == 1
+
+
+def test_an_opted_in_wildcard_sent_only_in_answer_to_an_origin_passes(monkeypatch):
+    _stub(monkeypatch, {
+        None: CLEAN_HTTPS,
+        "null": CLEAN_HTTPS,
+        ONLY_WITH_ORIGIN: {**CLEAN_HTTPS, "Access-Control-Allow-Origin": "*"},
+    })
+    result = api_headers._audit_path(
+        "https://api.example.com", "", "/health", _opts(allow_wildcard_cors=True)
+    )
+    assert result["status"] == "pass"
+    assert any("allowed by api.headers.allow_wildcard_cors" in n for n in result["notes"])
+
+
+def test_null_origin_with_credentials_fails(monkeypatch):
+    """A sandboxed iframe sends `Origin: null`, so allowing it allows anyone."""
+    _stub(monkeypatch, {
+        None: CLEAN_HTTPS,
+        "null": {
+            **CLEAN_HTTPS,
+            "Access-Control-Allow-Origin": "null",
+            "Access-Control-Allow-Credentials": "true",
+        },
+    })
+    result = api_headers._audit_path("https://api.example.com", "", "/health", _opts())
+    assert result["status"] == "fail"
+    assert any("`Access-Control-Allow-Origin: null` is sent with credentials" in i for i in result["issues"])
+
+
+def test_null_origin_without_credentials_is_advisory(monkeypatch):
+    _stub(monkeypatch, {
+        None: CLEAN_HTTPS,
+        "null": {**CLEAN_HTTPS, "Access-Control-Allow-Origin": "null"},
+    })
+    result = api_headers._audit_path("https://api.example.com", "", "/health", _opts())
+    assert result["status"] == "pass"
+    assert any("`Access-Control-Allow-Origin: null` is allowed" in n for n in result["notes"])
+
+
+def test_a_null_probe_that_cannot_complete_is_a_note(monkeypatch):
+    def fake(url, origin):
+        if origin == "null":
+            raise urllib.error.URLError("reset")
+        return 200, CLEAN_HTTPS
+
+    monkeypatch.setattr(api_headers, "_fetch_headers", fake)
+    result = api_headers._audit_path("https://api.example.com", "", "/health", _opts())
+    assert result["status"] == "pass"
+    assert any("`Origin: null` probe could not be completed" in n for n in result["notes"])
+
+
 def test_reflected_origin_with_credentials_fails(monkeypatch):
     _stub(monkeypatch, {
         None: CLEAN_HTTPS,
@@ -231,6 +324,20 @@ def test_missing_hsts_fails_on_https(monkeypatch):
     result = api_headers._audit_path("https://api.example.com", "", "/health", _opts())
     assert result["status"] == "fail"
     assert any("Strict-Transport-Security" in i for i in result["issues"])
+
+
+@pytest.mark.parametrize(
+    "value,reason",
+    [
+        ("max-age=0", "switches HSTS off"),
+        ("includeSubDomains", "has no `max-age`"),
+    ],
+)
+def test_hsts_that_does_nothing_fails_as_security_https_fails_it(monkeypatch, value, reason):
+    _stub(monkeypatch, {None: {**CLEAN_HTTPS, "Strict-Transport-Security": value}})
+    result = api_headers._audit_path("https://api.example.com", "", "/health", _opts())
+    assert result["status"] == "fail"
+    assert any(reason in i and "api.headers.require_hsts" in i for i in result["issues"])
 
 
 def test_hsts_is_not_asserted_on_http(monkeypatch):
