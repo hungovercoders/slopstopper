@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from slopstopper.headers_adapters.csp import CSP_HEADER, find_header
+
 
 def parse(path: Path) -> list[dict]:
     """Return [{for: str, csp: str | None}, ...] for each rule block."""
@@ -29,7 +31,7 @@ def parse(path: Path) -> list[dict]:
     def flush() -> None:
         nonlocal current_path, current_headers
         if current_path is not None:
-            csp = current_headers.get("Content-Security-Policy")
+            csp = find_header(current_headers, CSP_HEADER)
             rules.append({
                 "for": current_path,
                 "csp": csp if isinstance(csp, str) else None,

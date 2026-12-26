@@ -4,6 +4,18 @@ Ports .ss/scripts/check-csp-exceptions.py. Enforces that every per-path
 CSP relaxation in the configured header source is documented in
 `docs/security/CSP_EXCEPTIONS.md`, and vice versa.
 
+A relaxation is any source a path's policy allows beyond `'self'`: an
+origin, a bare host, a scheme (`https:`, `data:`), `*`, or a keyword such
+as `'unsafe-inline'` (see `headers_adapters.csp_sources`). The entry for
+the path lists each one, written as the policy writes it, and gives every
+field a value.
+
+`/*` is the site-wide policy. It needs no entry, and with none it is not
+compared with anything. An entry for it is checked like any other, since
+the DAST gate reads a `### /*` heading as "accept CSP findings on every
+path": that allowance has to be earned by documenting what the policy
+relaxes.
+
 Configuration (.slopstopper.yml):
 
     headers:
@@ -16,7 +28,9 @@ page's `<meta http-equiv="Content-Security-Policy">` is read instead (see
 headers_adapters/meta_adapter.py); `auto` picks it for a source with no
 file extension. A page with no policy is a warning. The root only exists
 after a build: missing or empty in CI it exits 2, and locally it skips
-with a note, so the pre-push gate doesn't need a build.
+with a note, so the pre-push gate doesn't need a build. Any other
+configured source that is missing is treated the same way: a renamed or
+deleted headers file must not switch the check off in CI.
 
 See .slopstopper.yml.example for the canonical schema and supported
 adapters.
@@ -24,9 +38,9 @@ adapters.
 Exit codes mirror the bash:
   0: source and doc agree, or no source is configured (a graceful skip)
   1: drift detected (details in report)
-  2: required input files missing, unknown adapter format, the built
-      HTML root missing in CI (format: meta), or arguments were passed
-      (this check takes none)
+  2: required input files missing, unknown adapter format, a configured
+      source missing in CI, a source that is not in its adapter's format,
+      or arguments were passed (this check takes none)
 """
 
 from __future__ import annotations
@@ -66,7 +80,8 @@ REQUIRED_FIELDS = {
     "Refresh policy",
 }
 
-ORIGIN_RE = re.compile(r"https?://[^\s`'\"\)\],]+")
+# Fields whose value is a list of CSP sources.
+SOURCE_FIELDS = {"Origin allowed", "Directives added"}
 HEADING_RE = re.compile(r"^###\s+`?(/[^\s`]+)`?\s*$")
 FIELD_RE = re.compile(r"^-\s*\*\*([^:*]+):\*\*\s*(.*)$")
 
@@ -102,19 +117,58 @@ def _unbuilt(reason: str) -> int:
     return 0
 
 
+def _missing(reason: str) -> int:
+    """A configured headers file that is not there: could-not-run in CI,
+    a skip locally (it may be a build output the pre-push gate has no
+    reason to produce)."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        output.error(
+            f"CSP exceptions check: {reason}. Point headers.source in .slopstopper.yml at the "
+            "file that sets the headers, or set it to null if the site sends no CSP."
+        )
+        return 2
+    output.warn(f"CSP exceptions check: {reason}, so skipping. In CI this is exit 2.")
+    return 0
+
+
 # ── CSP_EXCEPTIONS.md parser ────────────────────────────────────────
 
 
 def _new_entry() -> dict:
-    return {"origins": set(), "sri": None, "fields_seen": set()}
+    return {"origins": set(), "sri": None, "fields_seen": set(), "fields_filled": set(), "last_field": None}
+
+
+def _source_key(source: str) -> str:
+    """How a source is compared: case and the quotes round a keyword don't count."""
+    return source.strip("'").casefold()
+
+
+def _doc_sources(value: str) -> set[str]:
+    """Every word of a field's value, keyed as a source would be. Prose
+    words ride along harmlessly: only what the policy allows is looked up."""
+    words = (w.lstrip("`([\"").rstrip("`)]\".;").rstrip("/") for w in re.split(r"[\s,]+", value))
+    return {_source_key(w) for w in words if w}
 
 
 def _apply_doc_field(entry: dict, field: str, value: str) -> None:
     entry["fields_seen"].add(field)
-    if field in {"Origin allowed", "Directives added"}:
-        entry["origins"].update(o.rstrip("/") for o in ORIGIN_RE.findall(value))
+    entry["last_field"] = field
+    if value:
+        entry["fields_filled"].add(field)
+    if field in SOURCE_FIELDS:
+        entry["origins"].update(_doc_sources(value))
     elif field == "Loader SRI":
         entry["sri"] = value.split()[0] if value else None
+
+
+def _apply_doc_continuation(entry: dict, line: str) -> None:
+    """An indented line under a field is more of its value (a nested list)."""
+    field = entry["last_field"]
+    if field is None or not line.strip() or not line.startswith((" ", "\t")):
+        return
+    entry["fields_filled"].add(field)
+    if field in SOURCE_FIELDS:
+        entry["origins"].update(_doc_sources(line))
 
 
 def _flush_doc_entry(out: dict, state: dict) -> None:
@@ -134,14 +188,7 @@ def _handle_doc_line(out: dict, state: dict, line: str) -> None:
     heading = HEADING_RE.match(line)
     if heading:
         _flush_doc_entry(out, state)
-        path = heading.group(1)
-        # /* is the site-wide CSP baseline, not a per-path exception. The
-        # headers side filters it out too, so the doc parser does the same.
-        if path == "/*":
-            state["path"] = None
-            state["current"] = None
-            return
-        state["path"] = path
+        state["path"] = heading.group(1)
         state["current"] = _new_entry()
         return
     if state["current"] is None:
@@ -149,6 +196,8 @@ def _handle_doc_line(out: dict, state: dict, line: str) -> None:
     field = FIELD_RE.match(line)
     if field:
         _apply_doc_field(state["current"], field.group(1).strip(), field.group(2).strip())
+    else:
+        _apply_doc_continuation(state["current"], line)
 
 
 def _parse_exceptions_doc(doc_path: Path) -> dict[str, dict]:
@@ -165,15 +214,18 @@ def _parse_exceptions_doc(doc_path: Path) -> dict[str, dict]:
 # ── Comparison ──────────────────────────────────────────────────────
 
 
-def _headers_exception_map(rules: list[dict]) -> dict[str, set[str]]:
+def _headers_exception_map(rules: list[dict], baseline: bool = False) -> dict[str, set[str]]:
+    """{path: what its policy allows beyond `'self'`}. `/*` is the site-wide
+    policy, not an exception, so it is left out unless `baseline` asks for
+    it: the doc has an entry for it, which then has to hold up."""
     out: dict[str, set[str]] = {}
     for rule in rules:
         path = rule["for"]
-        if path == "/*" or rule["csp"] is None:
+        if (path == "/*" and not baseline) or rule["csp"] is None:
             continue
-        external = headers_adapters.csp_origins(rule["csp"])
-        if external:
-            out[path] = external
+        relaxed = headers_adapters.csp_sources(rule["csp"])
+        if relaxed:
+            out[path] = relaxed
     return out
 
 
@@ -207,12 +259,15 @@ def _sri_issues(path: str, sri: str) -> list[dict]:
 
 def _issues_for_documented_path(path: str, required: set[str], entry: dict, source_label: str) -> list[dict]:
     issues: list[dict] = []
-    missing_origins = required - entry["origins"]
+    missing_origins = {s for s in required if _source_key(s) not in entry["origins"]}
     if missing_origins:
         issues.append({
             "severity": "error",
             "path": path,
-            "message": f"`{path}` allows {', '.join(sorted(missing_origins))} in {source_label} but those origins are not listed in CSP_EXCEPTIONS.md",
+            "message": (
+                f"`{path}` allows {', '.join(sorted(missing_origins))} in {source_label} but those origins are not listed "
+                "in CSP_EXCEPTIONS.md. List each under `Origin allowed` or `Directives added`, written as the policy writes it"
+            ),
         })
     missing_fields = REQUIRED_FIELDS - entry["fields_seen"]
     if missing_fields:
@@ -221,13 +276,21 @@ def _issues_for_documented_path(path: str, required: set[str], entry: dict, sour
             "path": path,
             "message": f"`{path}` is missing required field(s) in CSP_EXCEPTIONS.md: {', '.join(sorted(missing_fields))}",
         })
+    # An empty `Loader SRI` is `_sri_issues`' warning, not an error here.
+    empty_fields = (REQUIRED_FIELDS & entry["fields_seen"]) - entry["fields_filled"] - {"Loader SRI"}
+    if empty_fields:
+        issues.append({
+            "severity": "error",
+            "path": path,
+            "message": f"`{path}` has no value for field(s) in CSP_EXCEPTIONS.md: {', '.join(sorted(empty_fields))}",
+        })
     issues.extend(_sri_issues(path, entry["sri"] or ""))
     return issues
 
 
 def _compare(rules: list[dict], doc_entries: dict[str, dict], source_label: str) -> list[dict]:
     issues: list[dict] = _missing_policy_issues(rules)
-    headers_map = _headers_exception_map(rules)
+    headers_map = _headers_exception_map(rules, baseline="/*" in doc_entries)
     for path, required in headers_map.items():
         entry = doc_entries.get(path)
         if entry is None:
@@ -239,12 +302,15 @@ def _compare(rules: list[dict], doc_entries: dict[str, dict], source_label: str)
             continue
         issues.extend(_issues_for_documented_path(path, required, entry, source_label))
     for path in doc_entries:
-        if path not in headers_map:
-            issues.append({
-                "severity": "error",
-                "path": path,
-                "message": f"`{path}` is documented in CSP_EXCEPTIONS.md but no matching CSP exception exists in {source_label}",
-            })
+        if path in headers_map:
+            continue
+        message = f"`{path}` is documented in CSP_EXCEPTIONS.md but no matching CSP exception exists in {source_label}"
+        if path == "/*":
+            message += (
+                ". The site-wide policy relaxes nothing, so the entry documents no exception: all it does is tell "
+                "the DAST gate to accept CSP findings on every path. Remove it"
+            )
+        issues.append({"severity": "error", "path": path, "message": message})
     return issues
 
 
@@ -333,8 +399,7 @@ def run(args: list[str] | None = None) -> int:
     if skip_reason and _meta_source(source_path, format_name):
         return _unbuilt(skip_reason)
     if skip_reason:
-        output.info(f"CSP exceptions check: {skip_reason}, so skipping.")
-        return 0
+        return _missing(skip_reason)
     if format_name not in {*headers_adapters.ADAPTERS.keys(), "auto"}:
         output.error(
             f"Unknown headers.format '{format_name}' in .slopstopper.yml. "
@@ -345,7 +410,11 @@ def run(args: list[str] | None = None) -> int:
         output.error("docs/security/CSP_EXCEPTIONS.md not found")
         return 2
 
-    rules = headers_adapters.parse(source_path, format_name)
+    try:
+        rules = headers_adapters.parse(source_path, format_name)
+    except (OSError, ValueError) as exc:
+        output.error(f"CSP exceptions check: {source_path} could not be read as its headers.format: {exc}")
+        return 2
     if not rules and _meta_source(source_path, format_name):
         return _unbuilt(f"{source_path} has no HTML pages")
     doc_entries = _parse_exceptions_doc(EXCEPTIONS_DOC)

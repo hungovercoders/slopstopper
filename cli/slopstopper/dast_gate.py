@@ -182,7 +182,9 @@ def _match_exception_path(path: str, exception_paths: set[str]) -> str | None:
     be expressed without listing every actual URL. Literal paths
     still match exactly. Returns the pattern that matched so the
     swallow record carries provenance back to the doc, not the
-    resolved URL path.
+    resolved URL path. `hygiene:csp-exceptions` holds a `/*` entry to
+    the standard of any other, so a site-wide allowance has to document
+    what the site-wide policy relaxes.
     """
     for pattern in exception_paths:
         if path == pattern or fnmatch.fnmatch(path, pattern):

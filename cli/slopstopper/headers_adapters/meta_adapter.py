@@ -21,7 +21,7 @@ from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 
-from slopstopper.headers_adapters.csp import csp_origins
+from slopstopper.headers_adapters.csp import csp_sources
 
 
 class _CspMeta(HTMLParser):
@@ -62,11 +62,11 @@ def parse(path: Path) -> list[dict]:
     if not policies:
         return [{"for": url, "csp": None, "missing": True} for url in pages]
     baseline = Counter(policies).most_common(1)[0][0]
-    allowed = csp_origins(baseline)
+    allowed = csp_sources(baseline)
     rules: list[dict] = [{"for": "/*", "csp": baseline}]
     for url, csp in pages.items():
         if not csp:
             rules.append({"for": url, "csp": None, "missing": True})
-        elif csp_origins(csp) - allowed:
+        elif csp_sources(csp) - allowed:
             rules.append({"for": url, "csp": csp})
     return rules

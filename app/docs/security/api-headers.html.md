@@ -13,12 +13,13 @@ Audits a JSON API's response headers and CORS policy, where a permissive policy 
 | Finding | Hard fail? | Why |
 | --- | --- | --- |
 | `Access-Control-Allow-Origin: *` **with** `Access-Control-Allow-Credentials: true` | **always** | Browsers reject this pair, so the policy you intended was never actually enforced. It signals a misconfigured allowlist, not a working wildcard |
-| `Access-Control-Allow-Origin: *` alone | unless `allow_wildcard_cors` | Correct for a genuinely public read-only API; a leak on anything else |
+| `Access-Control-Allow-Origin: *` alone | unless `allow_wildcard_cors` | Correct for a genuinely public read-only API; a leak on anything else. Both wildcard rows are read from the plain response and from the answer to a request with an `Origin`, since most CORS middleware sends nothing until it sees one |
+| `Access-Control-Allow-Origin: null` in answer to `Origin: null` | with credentials; advisory without | A sandboxed iframe or a `data:` document sends `Origin: null`, so allowing it allows any site |
 | An arbitrary `Origin` reflected back, **with** credentials | yes | Any site can read authenticated responses. The check sends `https://slopstopper-cors-probe.invalid`, an [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606) reserved TLD that can never resolve, and fails if it comes back allowed |
 | An arbitrary `Origin` reflected back, without credentials | advisory | Leaks less, but an allowlist is still the right shape |
 | A configured `allowed_origins` entry that is no longer allowed | yes | Catches an allowlist that silently stopped matching, such as a renamed frontend domain or a regex that no longer fires |
 | `Vary: Origin` missing while the origin is echoed | advisory | A shared cache can serve one origin's allowance to another |
-| `Strict-Transport-Security` missing | on https, unless `require_hsts: false` | Not asserted on http targets, where the header has no effect |
+| `Strict-Transport-Security` missing, without a `max-age`, or `max-age=0` | on https, unless `require_hsts: false` | The same judgement as [`security:https`](https://slopstopper.dev/docs/security/https.html). Not asserted on http targets, where the header has no effect |
 | `X-Content-Type-Options: nosniff` missing | unless `require_nosniff: false` | A JSON response a browser sniffs as HTML is an XSS vector |
 | `X-Powered-By`, `X-AspNet-Version`, a versioned `Server` | advisory | Hands an attacker a version to look up; not the vulnerability itself |
 

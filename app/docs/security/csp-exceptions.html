@@ -88,7 +88,7 @@
   <thead><tr><th>Field</th><th>Purpose</th></tr></thead>
   <tbody>
     <tr><td><code>**Origin allowed:**</code></td><td>One or more origins added to the CSP for this path</td></tr>
-    <tr><td><code>**Directives added:**</code></td><td>Which CSP directives changed (script-src, frame-src, style-src, …)</td></tr>
+    <tr><td><code>**Directives added:**</code></td><td>Which CSP directives changed (script-src, frame-src, style-src, …), with what each now allows</td></tr>
     <tr><td><code>**Loader SRI:**</code></td><td><code>sha384-…</code> hash of the external script, or <code>n/a</code> if SRI is not applicable / unsupported</td></tr>
     <tr><td><code>**Why:**</code></td><td>One sentence on what feature this enables and why a third-party is required</td></tr>
     <tr><td><code>**Approved by:**</code></td><td>PR number where this was reviewed</td></tr>
@@ -96,7 +96,9 @@
     <tr><td><code>**Refresh policy:**</code></td><td>When and how to update the SRI hash</td></tr>
   </tbody>
 </table></div>
-<p>The check parser is literal, so keep the field labels exactly as above.</p>
+<p>The check parser is literal, so keep the field labels exactly as above, and give every field a value.</p>
+<p>Between them the first two fields list everything the path's policy allows beyond <code>'self'</code>, written as the policy writes it: an origin, a bare host (<code>cdn.example.com</code>), a scheme (<code>data:</code>, <code>https:</code>), <code>*</code>, or a keyword such as <code>'unsafe-inline'</code>. One that is allowed and not listed is drift.</p>
+<p>A <code>### /*</code> entry is checked the same way against the site-wide policy. It is optional, and it has a cost: see <a href="#site-wide-baseline">Site-wide baseline</a>.</p>
 <h2 id="computing-an-sri-hash">Computing an SRI hash</h2>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>curl -sSL https://giscus.app/client.js | openssl dgst -sha384 -binary | openssl base64 -A
 # prepend "sha384-" to the output</code></pre></div>

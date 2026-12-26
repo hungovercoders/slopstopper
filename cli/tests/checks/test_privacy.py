@@ -168,6 +168,27 @@ def test_page_must_name_every_third_party_the_csp_allows(site, capsys):
     assert _issues() == ["third-party"]
 
 
+@pytest.mark.parametrize("source", ["cdn.acme-tracker.io", "*.acme-tracker.io", "wss://live.acme-tracker.io"])
+def test_a_third_party_written_without_https_still_has_to_be_named(site, capsys, source):
+    """Only sources that start with http:// or https:// used to count."""
+    (site / "worker/headers.json").write_text(json.dumps([
+        {"for": "/*", "values": {"Content-Security-Policy": f"default-src 'self'; connect-src 'self' {source}"}},
+    ]))
+    assert privacy.run() == 1
+    assert "acme-tracker.io`, which the CSP lets pages reach" in capsys.readouterr().out
+    assert _issues() == ["third-party"]
+
+
+def test_a_source_that_allows_any_origin_is_said_out_loud(site, capsys):
+    (site / "worker/headers.json").write_text(json.dumps([
+        {"for": "/*", "values": {"Content-Security-Policy": "default-src 'self'; img-src 'self' data: https:; script-src 'self' *"}},
+    ]))
+    assert privacy.run() == 0
+    out = capsys.readouterr().out
+    assert "the CSP's `img-src` allows any origin (https:)" in out
+    assert "the CSP's `script-src` allows any origin (*)" in out
+
+
 def test_the_distinguishing_label_is_enough(site):
     """terminalofterror.com says "a code highlighter from cdnjs" and "GitHub"
     for cdnjs.cloudflare.com and api.github.com; that names them."""
@@ -378,10 +399,13 @@ def test_a_missing_headers_source_skips_the_third_party_rule_as_csp_exceptions_d
     write_config("profile: ui\nheaders:\n  source: worker/missing.json\n  format: json\n")
     assert privacy.run() == 0
     assert "does not exist, so the third-party rule was not applied" in capsys.readouterr().out
-    # A built-HTML source: a skip locally, could-not-run in CI, as for csp-exceptions.
+    # A skip locally, could-not-run in CI, as for csp-exceptions: a built-HTML
+    # source and a headers file alike.
     write_config("profile: ui\nheaders:\n  source: dist\n  format: meta\n")
     assert privacy.run() == 0
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert privacy.run() == 2
+    write_config("profile: ui\nheaders:\n  source: worker/missing.json\n  format: json\n")
     assert privacy.run() == 2
     assert "did not complete" in Path(".ss/reports/privacy/privacy-report.md").read_text()
     assert not Path(".ss/reports/privacy/privacy-report.json").exists()

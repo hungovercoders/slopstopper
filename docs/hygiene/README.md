@@ -128,7 +128,7 @@ The site ships a strict `default-src 'self'` CSP by default. When a page
 genuinely needs a vetted third-party widget (e.g. Giscus on
 `/feedback.html`), the exception must be declared in both files and
 SRI-pinned. This check keeps the two sources of truth in sync so CSP
-relaxations are never silent or undocumented.
+relaxations are never silent or undocumented. A relaxation is anything a path allows beyond `'self'`: an origin, a bare host, a scheme, `*`, `'unsafe-inline'`. A `headers.source` that is set but missing, or not in its format, is exit 2 in CI.
 
 ```bash
 task ss:hygiene:csp-exceptions
@@ -162,7 +162,7 @@ with no evidence it skips. **Fails unless:**
   and every name in `privacy.hosts`
 - when wrangler turns Workers Logs on, it mentions logs
 - every third-party origin a fetch directive in `headers.source` allows
-  (the same parse as the CSP exceptions check) is named: its hostname,
+  (the same parse as the CSP exceptions check, bare hosts included) is named: its hostname,
   the name its domain is registered under (`GitHub` for `api.github.com`,
   `Sentry` for `browser.sentry-cdn.com`) or the operator a built-in alias
   names (`Google` for `fonts.gstatic.com`, `cdnjs` for

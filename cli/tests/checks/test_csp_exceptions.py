@@ -5,6 +5,8 @@ from __future__ import annotations
 import json as _json
 from pathlib import Path
 
+import pytest
+
 from slopstopper import headers_adapters
 from slopstopper.checks import csp_exceptions
 from tests.helpers import meta_page
@@ -55,6 +57,43 @@ def test_extract_csp_origins_ignores_keywords():
     assert headers_adapters.csp_origins("default-src 'self' 'unsafe-inline'") == set()
 
 
+# Every form the old parser could not see: it kept only tokens that
+# start with http:// or https://.
+WIDE_OPEN = (
+    "script-src 'self' cdn.evil.example *.tracker.example 'unsafe-inline' 'UNSAFE-EVAL' https: *; "
+    "connect-src wss://ws.evil.example; img-src data: *"
+)
+
+
+def test_csp_sources_sees_every_way_a_policy_is_relaxed():
+    assert headers_adapters.csp_sources(WIDE_OPEN) == {
+        "cdn.evil.example", "*.tracker.example", "'unsafe-inline'", "'unsafe-eval'",
+        "https:", "*", "wss://ws.evil.example", "data:",
+    }
+
+
+def test_csp_sources_leaves_out_what_relaxes_nothing():
+    strict = (
+        "default-src 'self'; script-src 'nonce-abc123' 'strict-dynamic' 'sha256-AbCd=' 'report-sample'; "
+        "object-src 'none'; frame-ancestors 'none'; sandbox allow-scripts; upgrade-insecure-requests; "
+        "require-trusted-types-for 'script'; report-to csp-endpoint"
+    )
+    assert headers_adapters.csp_sources(strict) == set()
+
+
+def test_csp_sources_reads_the_directives_that_are_not_fetch_directives():
+    assert headers_adapters.csp_sources(
+        "frame-ancestors https://partner.example; form-action pay.example; report-uri https://reports.example/csp/"
+    ) == {"https://partner.example", "pay.example", "https://reports.example/csp"}
+
+
+def test_csp_origins_names_hosts_and_open_sources_names_the_rest():
+    assert headers_adapters.csp_origins(WIDE_OPEN) == {
+        "cdn.evil.example", "*.tracker.example", "wss://ws.evil.example",
+    }
+    assert headers_adapters.csp_open_sources(WIDE_OPEN) == {"https:", "*"}
+
+
 def test_parse_exceptions_doc_picks_up_section(isolated_cwd):
     doc = isolated_cwd / "csp.md"
     doc.write_text(CSP_DOC_MATCHES)
@@ -66,14 +105,25 @@ def test_parse_exceptions_doc_picks_up_section(isolated_cwd):
     assert csp_exceptions.REQUIRED_FIELDS.issubset(e["fields_seen"])
 
 
-def test_parse_exceptions_doc_skips_baseline_slashstar(isolated_cwd):
+def test_parse_exceptions_doc_reads_a_site_wide_entry_like_any_other(isolated_cwd):
     doc = isolated_cwd / "csp.md"
     doc.write_text(
         "## Exceptions\n\n### `/*`\n- **Origin allowed:** none\n\n### `/x`\n- **Origin allowed:** `https://a.com`\n"
     )
     entries = csp_exceptions._parse_exceptions_doc(doc)
-    assert "/*" not in entries
-    assert "/x" in entries
+    assert set(entries) == {"/*", "/x"}
+
+
+def test_a_nested_list_under_a_field_is_its_value(isolated_cwd):
+    doc = isolated_cwd / "csp.md"
+    doc.write_text(
+        "## Exceptions\n\n### `/x`\n"
+        "- **Origin allowed:**\n  - `https://a.example`\n  - `'unsafe-inline'`\n"
+        "- **Why:**\n\nA paragraph that is not indented belongs to no field.\n"
+    )
+    entry = csp_exceptions._parse_exceptions_doc(doc)["/x"]
+    assert {"https://a.example", "unsafe-inline"} <= entry["origins"]
+    assert entry["fields_filled"] == {"Origin allowed"}
 
 
 def test_parse_exceptions_doc_returns_empty_on_missing_file(isolated_cwd):
@@ -113,6 +163,68 @@ def test_compare_flags_missing_doc_entry():
     ]
     issues = csp_exceptions._compare(rules, {}, "test")
     assert any(i["severity"] == "error" and i["path"] == "/x" for i in issues)
+
+
+def _entry(sources: str, **fields: str) -> dict:
+    entry = csp_exceptions._new_entry()
+    values = {name: "x" for name in csp_exceptions.REQUIRED_FIELDS} | {"Origin allowed": sources} | fields
+    for name, value in values.items():
+        csp_exceptions._apply_doc_field(entry, name, value)
+    return entry
+
+
+def _errors(rules: list[dict], doc_entries: dict) -> list[str]:
+    return [i["message"] for i in csp_exceptions._compare(rules, doc_entries, "headers.json") if i["severity"] == "error"]
+
+
+def test_compare_flags_a_relaxation_that_is_not_an_https_origin():
+    rules = [{"for": "/*", "csp": "default-src 'self'"}, {"for": "/embed", "csp": WIDE_OPEN}]
+    (error,) = _errors(rules, {})
+    assert "`/embed` in headers.json allows external origins" in error
+    for source in ("cdn.evil.example", "'unsafe-inline'", "https:", "wss://ws.evil.example", "data:"):
+        assert source in error
+
+
+def test_compare_wants_every_relaxation_listed_as_the_policy_writes_it():
+    rules = [{"for": "/embed", "csp": "script-src 'self' 'unsafe-inline' cdn.example.com; img-src data:"}]
+    (error,) = _errors(rules, {"/embed": _entry("`cdn.example.com`")})
+    assert "allows 'unsafe-inline', data:" in error and "written as the policy writes it" in error
+    listed = _entry("`cdn.example.com`", **{"Directives added": "`script-src 'unsafe-inline' cdn.example.com`, `img-src data:`."})
+    assert _errors(rules, {"/embed": listed}) == []
+    # Quotes and case round a keyword do not count.
+    assert _errors(rules, {"/embed": _entry("cdn.example.com, Unsafe-Inline, DATA:")}) == []
+
+
+def test_compare_wants_a_value_for_every_field():
+    """A label with nothing after it used to count as documented."""
+    rules = [{"for": "/embed", "csp": "script-src https://cdn.example.com"}]
+    blank = _entry("https://cdn.example.com", **{"Why": "", "Approved by": "", "Data leaving site": ""})
+    (error,) = _errors(rules, {"/embed": blank})
+    assert error == "`/embed` has no value for field(s) in CSP_EXCEPTIONS.md: Approved by, Data leaving site, Why"
+    # An empty Loader SRI stays the warning it was.
+    assert _errors(rules, {"/embed": _entry("https://cdn.example.com", **{"Loader SRI": ""})}) == []
+
+
+BASELINE_RELAXED = [{"for": "/*", "csp": "script-src 'self' 'unsafe-inline' https://cdn.anything.example"}]
+
+
+def test_the_site_wide_policy_needs_no_entry():
+    assert _errors(BASELINE_RELAXED, {}) == []
+
+
+def test_a_site_wide_entry_has_to_document_what_the_policy_relaxes():
+    """The DAST gate reads `### /*` as "accept CSP findings on every path".
+    A bare heading used to buy that for nothing."""
+    errors = _errors(BASELINE_RELAXED, {"/*": csp_exceptions._new_entry()})
+    assert any("`/*` allows 'unsafe-inline', https://cdn.anything.example" in e for e in errors)
+    assert any("`/*` is missing required field(s)" in e for e in errors)
+    documented = _entry("`https://cdn.anything.example`, `'unsafe-inline'`")
+    assert _errors(BASELINE_RELAXED, {"/*": documented}) == []
+
+
+def test_a_site_wide_entry_over_a_strict_policy_is_drift():
+    (error,) = _errors([{"for": "/*", "csp": "default-src 'self'"}], {"/*": _entry("none")})
+    assert "the DAST gate" in error and error.endswith("Remove it")
 
 
 def test_compare_flags_stale_doc_entry():
@@ -294,8 +406,44 @@ def test_auto_treats_a_missing_extensionless_source_as_unbuilt_in_ci(isolated_cw
     assert "build the site" in capsys.readouterr().out
 
 
-def test_auto_still_skips_a_missing_headers_file_in_ci(isolated_cwd, write_config, monkeypatch, capsys):
-    write_config("headers:\n  source: worker/headers.json\n  format: auto\n")
+@pytest.mark.parametrize("fmt", ["auto", "json", "cloudflare-text"])
+def test_a_missing_headers_file_is_could_not_run_in_ci(isolated_cwd, write_config, monkeypatch, capsys, fmt):
+    """A renamed or deleted headers file used to switch the check off."""
+    write_config(f"headers:\n  source: worker/headers.json\n  format: {fmt}\n")
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert csp_exceptions.run() == 2
+    out = capsys.readouterr().out
+    assert "worker/headers.json does not exist" in out and "skipping" not in out
+
+
+def test_a_missing_headers_file_is_a_noted_skip_locally(isolated_cwd, write_config, monkeypatch, capsys):
+    write_config("headers:\n  source: dist/_headers\n  format: cloudflare-text\n")
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     assert csp_exceptions.run() == 0
-    assert "skipping" in capsys.readouterr().out
+    assert "so skipping. In CI this is exit 2" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "payload,reason",
+    [
+        ('{"headers": [{"source": "/(.*)", "headers": []}]}', "not the array"),
+        ('[{"for": "/x", "values": "nope"}]', "entry 0 is not"),
+        ("[not json", "could not be read as its headers.format"),
+    ],
+)
+def test_a_source_that_is_not_in_its_format_is_could_not_run(isolated_cwd, write_config, capsys, payload, reason):
+    (isolated_cwd / "headers.json").write_text(payload)
+    write_config("headers:\n  source: headers.json\n  format: json\n")
+    _seed_csp_doc("# CSP Exceptions\n\n## Exceptions\n")
+    assert csp_exceptions.run() == 2
+    assert reason in capsys.readouterr().out
+
+
+def test_run_fails_on_the_relaxations_the_old_parser_missed(isolated_cwd, write_config):
+    (isolated_cwd / "headers.json").write_text(_json.dumps([
+        {"for": "/*", "values": {"Content-Security-Policy": "default-src 'self'"}},
+        {"for": "/embed", "values": {"content-security-policy": WIDE_OPEN}},
+    ]))
+    write_config("headers:\n  source: headers.json\n  format: json\n")
+    _seed_csp_doc("# CSP Exceptions\n\n## Exceptions\n")
+    assert csp_exceptions.run() == 1
