@@ -65,8 +65,11 @@ See .slopstopper.yml.example for the canonical schema.
 
 Exit codes:
   0: every probed path passes, or no paths configured (graceful skip)
-  1: failures detected
-  2: the URL is missing, or its scheme is not http/https
+  1: failures detected, including one endpoint that did not answer
+      while others did
+  2: the URL is missing, its scheme is not http/https, or nothing
+      answered on any probed path (a preview that is not up yet): the
+      check could not run, and the report says so
 """
 
 from __future__ import annotations
@@ -283,9 +286,12 @@ def _audit_path(url: str, base_path: str, path: str, opts: dict) -> dict:
 def _audit(url: str, opts: dict) -> dict:
     pages = [_audit_path(url, opts["base_path"], path, opts) for path in opts["paths"]]
     failed = [p for p in pages if p["status"] == "fail"]
+    # No endpoint answered at all: there is nothing to judge, and "the
+    # preview is not up" must not read as a failed header contract.
+    unreachable = bool(pages) and all(p["http_status"] is None for p in pages)
     return {
         "url": url,
-        "status": "fail" if failed else "pass",
+        "status": "unreachable" if unreachable else "fail" if failed else "pass",
         "probe_origin": PROBE_ORIGIN,
         "paths": pages,
     }
@@ -339,8 +345,15 @@ def _build_markdown_report(result: dict) -> str:
 
     lines.append(f"**Base URL:** {result['url']}")
     lines.append("")
-    lines.append(f"**Overall:** {'✅ PASS' if result['status'] == 'pass' else '❌ FAIL'}")
+    overall = {"pass": "✅ PASS", "unreachable": "⚠️ DID NOT RUN"}.get(result["status"], "❌ FAIL")
+    lines.append(f"**Overall:** {overall}")
     lines.append("")
+    if result["status"] == "unreachable":
+        lines.append(
+            "Nothing answered on any probed path, so no header was read. This is not a verdict "
+            "on the API: check that it is up at the base URL above, then re-run."
+        )
+        lines.append("")
     lines.append(f"**Origin-reflection probe:** `{result['probe_origin']}`")
     lines.append("")
 
@@ -425,7 +438,7 @@ def _env_paths() -> list[str]:
 def _resolve_options(parsed: argparse.Namespace) -> dict:
     return {
         "base_path": config.get("api.base_path", "") or "",
-        "paths": list(parsed.path or _env_paths() or config.get("api.headers.paths", []) or []),
+        "paths": list(parsed.path or _env_paths() or config.get_list("api.headers.paths")),
         "require_hsts": not parsed.no_require_hsts
         and config.get_bool("api.headers.require_hsts", True),
         "require_nosniff": not parsed.no_require_nosniff
@@ -433,7 +446,7 @@ def _resolve_options(parsed: argparse.Namespace) -> dict:
         "allow_wildcard_cors": parsed.allow_wildcard_cors
         or config.get_bool("api.headers.allow_wildcard_cors", False),
         "allowed_origins": list(
-            parsed.allowed_origin or config.get("api.headers.allowed_origins", []) or []
+            parsed.allowed_origin or config.get_list("api.headers.allowed_origins")
         ),
     }
 
@@ -486,6 +499,9 @@ def run(args: list[str] | None = None) -> int:
     if result["status"] == "pass":
         output.success("Every probed endpoint passes the API header contract.")
         return 0
+    if result["status"] == "unreachable":
+        output.error(f"Nothing answered at {url} on any probed path. The check could not run.")
+        return 2
     output.error(
         "Failures detected. See .ss/reports/api-headers/api-headers-report.md for full details."
     )

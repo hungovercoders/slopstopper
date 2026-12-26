@@ -37,9 +37,9 @@
 #            applies. This is the default when `profile:` is unset, so an
 #            existing install is unaffected by this key arriving.
 #   api      JSON/gRPC endpoints with no browser-rendered surface. Drops
-#            the nine browser-and-SEO reliability checks (smoke, E2E,
+#            the ten browser-and-SEO reliability checks (smoke, E2E,
 #            accessibility, Core Web Vitals, SEO, broken links, llms.txt,
-#            robots.txt, sitemap), because they assume HTML and a public
+#            agent markdown, robots.txt, sitemap), because they assume HTML and a public
 #            web surface and so fail on an API rather than no-op. Keeps
 #            the four API checks (api-health, api-latency, api-headers and
 #            openapi drift, set in the `api:` block below), DAST (which
@@ -173,6 +173,22 @@ urls:
   production:
   preview:
 
+# ── Local server (slopstopper serve) ─────────────────────────────────
+# The static server the PR-time checks audit a local build on. It should
+# route like the host the site deploys to, or a link passes every PR
+# check and breaks after deploy (and the reverse).
+#
+#   auto   what most static hosts do (Cloudflare Pages, Netlify, GitHub
+#          Pages): /about serves about.html, /docs/ serves docs/index.html
+#          and /docs redirects to /docs/. The default.
+#   none   only the file the URL names, with / as /index.html. For a host
+#          that does no HTML handling (Cloudflare Workers static assets
+#          with html_handling "none").
+#
+# SERVE_HTML_HANDLING in the environment wins over this.
+serve:
+  html_handling: auto
+
 # ── Pages to audit on each dynamic check ─────────────────────────────
 # Hand-list of paths each reliability check audits. It is simple and
 # predictable, but it goes stale every time a new page or content type
@@ -185,13 +201,15 @@ urls:
 # and they resolve to `/project/` and `/project/about`; no check follows a
 # link outside that base.
 #
-# Defaults to '/' for every check when unset.
+# Defaults to '/' for every check when unset. `reliability:agent-markdown`
+# asks the `seo` pages for markdown unless `agent_markdown` lists its own.
 pages:
   smoke:         /
   e2e:           /
   accessibility: /
   seo:           /
   broken_links:  /
+  # agent_markdown: /,/docs
 
 # ── E2E journey customizations ───────────────────────────────────────
 e2e:
@@ -205,6 +223,10 @@ smoke:
   # entirely (use this if you ship per-post share images instead of one
   # site-wide image).
   og_image_path: /og-image.png
+  # A console.error from the site's own pages and scripts fails the smoke
+  # test (a third-party script's does not). false allows them; an uncaught
+  # exception and an asset that fails to load always fail.
+  console_errors: true
 
 # ── API checks (api-health, api-headers) ─────────────────────────────
 # The API-shaped half of the suite. Both checks skip gracefully (exit 0)
@@ -320,11 +342,13 @@ api:
     # positives because nothing is probed or guessed. Unset → only the
     # reachability probes below run, and the check says so.
     served_spec:
-    # Probe every documented path that takes no parameters. A 404 or 5xx
-    # means the spec describes a route that isn't there; a 405 proves the
-    # route exists and passes. Paths with parameters (/users/{id}) are
-    # never probed, because a 404 from one could mean "route missing" or
-    # merely "no such record", and this check can't tell those apart.
+    # Probe every documented path that takes no parameters and declares
+    # `get` (or only `head`), under api.base_path, or under the path of the
+    # spec's own servers[0].url when base_path is empty. A 404 or 5xx means
+    # the spec describes a route that isn't there. A path with neither
+    # method is listed and not probed. Paths with parameters (/users/{id})
+    # are never probed, because a 404 from one could mean "route missing"
+    # or merely "no such record", and this check can't tell those apart.
     probe_paths: true
     # Globs excluded from both the probing and the comparison. For routes
     # that are deliberately undeployed, or that differ per environment.
@@ -358,12 +382,30 @@ api:
 
 # ── Core Web Vitals (Lighthouse CI) ──────────────────────────────────
 reliability:
+  # ── SEO metatag check ───────────────────────────────────────────
+  seo:
+    # Visible text a page must carry in the HTML the server sends, in
+    # non-space characters, measured inside <main> when the page has
+    # one. A page that is empty until JavaScript runs fails: a client
+    # that runs no scripts (most AI agents, link previews) reads nothing.
+    # 0 turns the assertion off.
+    min_text_chars: 50
   cwv:
     # Upload the full Lighthouse report (screenshots, page content) to
     # Google's temporary public storage and link it from the report.
     # Off by default: reports stay in .ss/reports/cwv/lighthouse/ and the
     # workflow artifact. Never enable for private or authenticated sites.
     public_report: false
+
+  # ── Pages checked at once (smoke, e2e, accessibility, broken-links) ─
+  # How many pages the four Playwright checks open in parallel: a count,
+  # or a share of the machine's cores (50%). Unset (default) → every core
+  # in CI, where the check is all the runner is doing, and Playwright's
+  # own default of half the cores on your machine. Set 1 when parallel
+  # requests trip a rate limit or a WAF on the audited site, or when a
+  # page under test holds state another page changes. PLAYWRIGHT_WORKERS
+  # in the environment wins over this key.
+  workers:
 
   # ── llms.txt AI-discoverability check ──────────────────────────────
   # `reliability:llms-txt` audits /llms.txt, the llmstxt.org convention for
@@ -376,6 +418,29 @@ reliability:
     check_links: false
     # Fail if the recommended `> summary` blockquote after the H1 is missing.
     require_summary: false
+
+  # ── markdown for agents check ──────────────────────────────────────
+  # `reliability:agent-markdown` asks each page for a markdown version of
+  # itself, the form an AI agent reads most cheaply, and checks it is the
+  # page: not HTML, not empty, carrying the page's heading and most of its
+  # text. A markdown version that is offered and broken always fails.
+  agent_markdown:
+    # Whether a page that offers no markdown version fails.
+    #   false     a note in the report (the default: an unratified convention)
+    #   true      a failure
+    #   deployed  a failure, except on a local build (a loopback URL), where
+    #             a CDN's `Accept: text/markdown` conversion cannot be seen
+    require: false
+    # The routes tried, in order: `negotiate` (Accept: text/markdown),
+    # `link` (<link rel="alternate" type="text/markdown"> in the head),
+    # `twin` (the page's URL plus .md, or .html swapped for .md).
+    routes: [negotiate, link, twin]
+    # The markdown's text as a share of the page's (its <main>, when it has
+    # one). Below this the markdown is a stub or a stale copy, and it fails.
+    min_share: 0.25
+    # A note, never a failure, when one page's markdown is larger than this
+    # many tokens. 0 turns the note off.
+    max_tokens: 25000
 
   # ── robots.txt discoverability + de-index guard check ──────────────
   # `reliability:robots-txt` audits /robots.txt: reachable, non-empty, no
@@ -390,6 +455,15 @@ reliability:
     allow_disallow_all: false
     # HEAD-verify the Sitemap: URLs resolve (non-4xx/5xx).
     check_links: false
+    # What the site intends for AI agents. The report always lists which
+    # known agents the file disallows; these decide whether that fails.
+    # allow: fail when one is disallowed. block: fail when one is not.
+    # ignore: report only. A CDN can add a block the repo never sees, so
+    # the run against the deployed site is the one that catches it.
+    ai_answers: ignore      # search indexes and assistants fetching for a person
+    ai_training: ignore     # crawlers collecting training data
+    # More user agents to assess: Name (answers) or Name:training.
+    ai_extra_agents: []
 
   # ── sitemap.xml completeness + drift check ─────────────────────────
   # `reliability:sitemap` crawls the site from `/` and cross-checks the
@@ -425,8 +499,10 @@ security:
     fail_on: error
   # security:licences judges every resolved dependency's licence (npm from
   # package-lock.json, Python from `pip inspect`) against the allowlist the
-  # dependency review also reads. A licence it cannot read as SPDX is
-  # reported, never failed.
+  # dependency review also reads. Any id on the SPDX License List is judged;
+  # free text it cannot read as SPDX is reported, never failed. On Python
+  # only the declared dependencies and what they require are judged, not
+  # everything installed in the interpreter.
   licences:
     policy: .github/dependency-review-config.yml
     # npm devDependencies, Python extras and Poetry dependency groups do not
@@ -491,7 +567,8 @@ hygiene:
     # trigger. False accepts soft links (and a soft link to the map).
     require_explicit_routes: true
     # CLAUDE.md must be exactly `@AGENTS.md`, so there is one agent entry
-    # point with nothing to drift. False accepts any content.
+    # point with nothing to drift. False accepts any content, or no
+    # CLAUDE.md at all.
     require_claude_include: true
   complexity:
     # Cyclomatic complexity (CCN) ceiling. Any function above this fails
@@ -518,9 +595,10 @@ hygiene:
     # ships; a typical adopter leaves this empty.
     extra_paths: []
     # Backtick-quoted paths a doc names on purpose although no checkout
-    # holds them: a file the program writes at run time, a generated file
-    # that is gitignored. Globs against the quoted text. Naming them beats
-    # the vaguer prose that avoids the check.
+    # holds them: a file the reader creates, a file an optional step
+    # writes. Globs against the quoted text. A path .gitignore ignores
+    # needs no entry. Naming them beats the vaguer prose that avoids the
+    # check.
     ignore_refs: []
   # ── hygiene:docs-structure ──────────────────────────────────────────
   docs_structure:
@@ -546,12 +624,17 @@ hygiene:
 #
 #   sitemap   → every URL in dist/client/sitemap-index.xml (or fallback
 #               candidates like dist/sitemap.xml). Run `npm run build`
-#               first; CI workflows do this automatically.
+#               first; CI workflows do this automatically. Paths are
+#               taken relative to urls.production, so a site served
+#               under /project/ is audited at /about/, not
+#               /project/about/.
 #   changed   → on PRs only: git diff origin/main...HEAD → map source
 #               files to URLs via framework source_to_url rules (Astro /
 #               Next.js / SvelteKit auto-detected from config files).
-#               Auto-escalates to sitemap when any changed file matches
-#               cross_cutting_paths.
+#               Nested routes map; a file with no single URL (a dynamic
+#               [slug] route, _app, a 404 page, an API route) maps to
+#               none. Auto-escalates to sitemap when any changed file
+#               matches cross_cutting_paths.
 #   /a,/b     → explicit hand-list, same shape as pages.* above.
 #
 # When the resolved set is empty (no sitemap, no matched changed files,

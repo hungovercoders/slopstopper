@@ -48,6 +48,9 @@ class _FakeResponse:
     def read(self):
         return self._body
 
+    def geturl(self):
+        return "http://final.example/"
+
     def __enter__(self):
         return self
 
@@ -208,6 +211,18 @@ def test_write_summary_pass_and_fail(tmp_path, monkeypatch):
     assert "❌ FAILED" in text and "it broke" in text and "https://gh/run/1" in text
 
 
+def test_write_summary_says_did_not_run_when_the_check_could_not_run(tmp_path, monkeypatch):
+    """With no browser installed the report said "❌ FAILED" and carried the
+    check's failure hint ("Broken links detected") for a site nobody had
+    looked at."""
+    monkeypatch.setattr(_report, "gha_run_url", lambda: None)
+    md = tmp_path / "r" / "x.md"
+    _playwright.write_summary(tmp_path / "r", md, "## Broken links", 2, "https://x", "Broken links detected.")
+    text = md.read_text()
+    assert "DID NOT RUN" in text and "FAILED" not in text
+    assert "Broken links detected." not in text
+
+
 # ── redirects are guarded too ────────────────────────────────────
 
 
@@ -318,6 +333,29 @@ def test_base_env_sets_json_path_url_and_ci_only_in_ci_mode(isolated_cwd, monkey
     assert env["PLAYWRIGHT_JSON_OUTPUT_NAME"].endswith("smoke-results.json")
     assert "CI" not in env
     assert _playwright.base_env(_FAKE_CHECK, "https://x", ci_mode=True)["CI"] == "true"
+
+
+def test_base_env_passes_the_configured_worker_count(write_config, monkeypatch):
+    monkeypatch.delenv("PLAYWRIGHT_WORKERS", raising=False)
+    assert "PLAYWRIGHT_WORKERS" not in _playwright.base_env(_FAKE_CHECK, "https://x", ci_mode=True)
+    write_config("reliability:\n  workers: 50%\n")
+    assert _playwright.base_env(_FAKE_CHECK, "https://x", ci_mode=True)["PLAYWRIGHT_WORKERS"] == "50%"
+    # The caller's environment wins over .slopstopper.yml, as for every other key.
+    monkeypatch.setenv("PLAYWRIGHT_WORKERS", "1")
+    assert _playwright.base_env(_FAKE_CHECK, "https://x", ci_mode=True)["PLAYWRIGHT_WORKERS"] == "1"
+
+
+@pytest.mark.parametrize("value", ["0", "many", "1.5", "-2", "150 %"])
+def test_an_unusable_worker_count_is_warned_about_and_dropped(write_config, monkeypatch, capsys, value):
+    """Playwright's own error for a bad `workers` names neither the key nor
+    the env var, so the value never reaches it."""
+    monkeypatch.delenv("PLAYWRIGHT_WORKERS", raising=False)
+    write_config(f"reliability:\n  workers: '{value}'\n")
+    assert "PLAYWRIGHT_WORKERS" not in _playwright.base_env(_FAKE_CHECK, "https://x", ci_mode=True)
+    assert "reliability.workers" in capsys.readouterr().err
+    monkeypatch.setenv("PLAYWRIGHT_WORKERS", value)
+    assert "PLAYWRIGHT_WORKERS" not in _playwright.base_env(_FAKE_CHECK, "https://x", ci_mode=True)
+    assert "PLAYWRIGHT_WORKERS" in capsys.readouterr().err
 
 
 def test_run_check_returns_two_when_npx_missing(monkeypatch, isolated_cwd, capsys):

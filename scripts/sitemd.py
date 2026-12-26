@@ -534,6 +534,7 @@ def document(page: Page, main: str) -> str:
     <meta name="author" content="SlopStopper">
     <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity: <link rel="canonical"> declares URL identity for SEO; it loads no subresource so SRI is structurally inapplicable -->
     <link rel="canonical" href="{url}">
+    <link rel="alternate" type="text/markdown" href="{page.path.rsplit("/", 1)[-1]}.md">
 
     <meta property="og:type" content="{page.og_type}">
     <meta property="og:url" content="{url}">

@@ -15,6 +15,14 @@ copies the resolved config and spec into the self-ignoring `.ss/.run/`
 in the adopter's CWD, next to `node_modules`. `templates.stage_playwright`
 documents it.
 
+Configuration (.slopstopper.yml, optional, shared by all four checks):
+
+    reliability:
+      workers: 2        # pages checked at once: a count, or a share of
+                        # the cores such as 50%. PLAYWRIGHT_WORKERS in the
+                        # environment wins. Unset or unusable: every
+                        # core in CI, Playwright's default (half) elsewhere
+
 Exit codes (the contract every one of these checks keeps):
   0: playwright tests passed
   1: playwright tests ran and failed (report still written)
@@ -29,12 +37,14 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from slopstopper import output, templates
+from slopstopper import config, output, templates
 from slopstopper.checks import _report, _tools
 from slopstopper.checks._contract import playwright_ran, runner_exit
 
@@ -104,17 +114,67 @@ def resolve_url(check: Check, parsed_url: str | None) -> str | None:
     return None
 
 
+WORKERS_ENV = "PLAYWRIGHT_WORKERS"
+_WORKERS_FORM = re.compile(r"[1-9][0-9]*%?")
+
+
+def workers_setting() -> str | None:
+    """How many pages Playwright checks at once, or None for its default.
+
+    `PLAYWRIGHT_WORKERS` in the environment, else `reliability.workers` in
+    `.slopstopper.yml`: a count (`2`) or a share of the cores (`50%`). The
+    bundled playwright.config.js reads the env var and picks the default
+    when it is unset. Anything else is warned about and dropped, as the
+    typed config accessors do, because Playwright's own message for a bad
+    value names neither key.
+    """
+    raw = os.environ.get(WORKERS_ENV)
+    source = WORKERS_ENV
+    if not raw:
+        raw = config.get("reliability.workers")
+        source = "reliability.workers"
+    if raw is None or str(raw).strip() == "":
+        return None
+    value = str(raw).strip()
+    if not _WORKERS_FORM.fullmatch(value):
+        print(
+            f"⚠️  {source} is {value!r}, which is not a count (2) or a percentage of the "
+            "cores (50%); using the default.",
+            file=sys.stderr,
+        )
+        return None
+    return value
+
+
 def base_env(check: Check, url: str, ci_mode: bool) -> dict[str, str]:
     """The caller's environment plus what every spec needs: where to write
-    the JSON report, the base URL, and CI=true in CI mode. A check's own
-    `_build_env` layers its config keys on top with `setdefault`, so the
-    caller's env always wins over `.slopstopper.yml`."""
+    the JSON report, the base URL, the worker count when one is set, and
+    CI=true in CI mode. A check's own `_build_env` layers its config keys
+    on top with `setdefault`, so the caller's env always wins over
+    `.slopstopper.yml`."""
     env = dict(os.environ)
     env["PLAYWRIGHT_JSON_OUTPUT_NAME"] = str(Path.cwd() / check.playwright_json)
     env[check.url_env] = url
+    workers = workers_setting()
+    if workers:
+        env[WORKERS_ENV] = workers
+    else:
+        env.pop(WORKERS_ENV, None)
     if ci_mode:
         env["CI"] = "true"
     return env
+
+
+def default_pages(env: dict[str, str], name: str, pages: str | None) -> None:
+    """Set the spec's `<CHECK>_PAGES` unless the caller gave one.
+
+    An empty value is not one. A workflow step that writes
+    `X_PAGES: ${{ env.X_PAGES }}` sets it to "" whenever the step that
+    fills it was skipped, and the spec then has no page to open: the
+    check audited nothing, and said "No tests found".
+    """
+    if not env.get(name, "").strip() and pages:
+        env[name] = pages
 
 
 def build_cmd(config: Path, spec: Path, ci_mode: bool) -> list[str]:
@@ -129,6 +189,12 @@ def build_cmd(config: Path, spec: Path, ci_mode: bool) -> list[str]:
     ]
 
 
+DID_NOT_RUN_HINT = (
+    "Playwright did not get as far as a verdict on the site: no browser installed, a config "
+    "error, or no tests found. The step's log has its output; this says nothing about the site."
+)
+
+
 def write_summary(
     report_dir: Path,
     md_path: Path,
@@ -140,14 +206,17 @@ def write_summary(
     """A minimal markdown summary consumable by `slopstopper emit`.
 
     Playwright's HTML report at `playwright-report/` is the source of
-    truth for failure detail; this just summarises pass/fail, points at
-    it, and links the workflow run when there is one.
+    truth for failure detail; this just summarises the outcome, points at
+    it, and links the workflow run when there is one. `exit_code` is the
+    check's own: 0 passed, 1 failed, anything else did not run. A run
+    that never reached the site says so, where it used to carry the
+    failure hint ("Broken links detected") for a site nobody looked at.
     """
     report_dir.mkdir(parents=True, exist_ok=True)
-    status = "✅ PASSED" if exit_code == 0 else "❌ FAILED"
+    status = {0: "✅ PASSED", 1: "❌ FAILED"}.get(exit_code, "⚠️ DID NOT RUN")
     lines = [title, "", f"**Status:** {status}", f"**Target:** `{url}`"]
     if exit_code != 0:
-        lines += ["", failure_hint]
+        lines += ["", failure_hint if exit_code == 1 else DID_NOT_RUN_HINT]
         run_url = _report.gha_run_url()  # looked up at call time, so patching _report works
         if run_url:
             lines += ["", f"[View the workflow run]({run_url})"]
@@ -189,14 +258,15 @@ def run_check(
         output._emit("   The spec is bundled inside slopstopper-cli; reinstall to repair.")
         return 2
 
-    config, staged_spec = templates.stage_playwright(check.spec_name)
+    playwright_config, staged_spec = templates.stage_playwright(check.spec_name)
     env = build_env(url, parsed.ci)
-    cmd = build_cmd(config, staged_spec, parsed.ci)
+    cmd = build_cmd(playwright_config, staged_spec, parsed.ci)
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     check.playwright_json.unlink(missing_ok=True)
     result = subprocess.run(cmd, env=env, check=False)
-    write_summary(REPORT_DIR, check.report_md, check.title, result.returncode, url, check.failure_hint)
-    # Playwright's own exit code is kept in the report. It exits 1 both when
-    # tests failed (a verdict on the site) and when they never ran (bad
-    # config, no browser): the JSON report tells the two apart.
-    return runner_exit(result.returncode, ran=playwright_ran(check.playwright_json))
+    # Playwright exits 1 both when tests failed (a verdict on the site) and
+    # when they never ran (bad config, no browser): the JSON report tells
+    # the two apart, and the summary is written from that verdict.
+    code = runner_exit(result.returncode, ran=playwright_ran(check.playwright_json))
+    write_summary(REPORT_DIR, check.report_md, check.title, code, url, check.failure_hint)
+    return code

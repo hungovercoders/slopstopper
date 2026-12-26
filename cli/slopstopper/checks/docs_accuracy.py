@@ -4,13 +4,29 @@ Ports .ss/scripts/check-docs-accuracy.py + generate-docs-accuracy-md.py.
 Scans docs/**/*.md plus the four repo-root entry files (README.md,
 AGENTS.md, CLAUDE.md, CONTRIBUTING.md) for four kinds of drift:
 
-  - broken_link:        markdown link target missing on disk
-  - stale_task_ref:     `task <namespace:name>` doesn't match Taskfile
-  - stale_workflow_ref: .github/workflows/<file> doesn't exist
+  - broken_link:        markdown link target missing on disk, inline
+                        (`[t](path)`) or reference-style (`[t][r]` with
+                        `[r]: path`). A link to a GitHub web page written
+                        as a relative path (`../../issues/12`) is not a
+                        file and is left alone; `packages/…` or
+                        `.github/actions/…` is one when that directory
+                        exists in the repo. A `/`-rooted target is read
+                        from the repo root, percent-encoding is decoded,
+                        a link title is not part of the target, and a
+                        link inside fenced code is an example
+  - stale_task_ref:     `task <namespace:name>` doesn't match Taskfile.yml
+                        or a Taskfile it `includes`
+  - stale_workflow_ref: `.github/workflows/<file>` (.yml, .yaml or .md),
+                        or a backtick-quoted `ss-*.yml` name, that
+                        doesn't exist
   - stale_file_ref:     backtick-quoted filepath not found on disk: not at
                         the repo root, not next to the doc, and no file in
                         the repo (git ls-files) has that name or ends with
-                        that path
+                        that path. A path named as an example in the same
+                        sentence, or in a list a sentence such as
+                        "Examples:" introduces, is not reported; nor is
+                        a path `.gitignore` ignores (a report, a build
+                        output), which no checkout holds
 
 Optionally scans more files, with only the checks that are precise for
 them: `stale_task_ref` and `stale_workflow_ref` for markdown, and for
@@ -63,10 +79,11 @@ import os
 import re
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import unquote
 
 from slopstopper import config, output
 from slopstopper.badges import detect_owner_repo
-from slopstopper.checks import _docs, _report, _tools
+from slopstopper.checks import _docs, _report, _routes, _tools
 from slopstopper.checks._contract import reject_extra_args
 
 REPORT_DIR = Path(".ss/reports/docs")
@@ -99,23 +116,34 @@ _GITHUB_WEB_PATH_SEGMENTS = frozenset({
     "blame", "commits", "tags", "releases", "packages", "actions",
 })
 
-_TRACKED_EXTENSIONS = frozenset(
-    (".html", ".js", ".css", ".json", ".yml", ".yaml", ".toml", ".py", ".sh", ".md")
-)
-_SKIP_REF_PREFIXES = ("http", "mailto", "/")
+_TRACKED_EXTENSIONS = frozenset((
+    ".html", ".js", ".css", ".json", ".yml", ".yaml", ".toml", ".py", ".sh", ".md",
+    ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".go", ".rs", ".java", ".kt", ".rb", ".php", ".cs",
+    ".c", ".h", ".cpp", ".vue", ".sql", ".tf",
+))
+_SKIP_REF_PREFIXES = ("http://", "https://", "mailto:", "/")
 _PLACEHOLDER_SUBS = ("example", "your-", "<", "YYYY")
 
-# Phrases that indicate a backtick-quoted file ref is an example or
-# suggestion, not a real path. Used to suppress false positives in tutorial
-# prose and "how to add a new check" instructions.
+# Phrases that say a backtick-quoted file ref is an example or a
+# suggestion, not a real path: tutorial prose and "how to add a new check"
+# instructions. Only the sentence the ref sits in is read. A window of
+# characters around it reached into neighbouring sentences, where "format"
+# or "generated" is ordinary prose, and suppressed a quarter of this
+# repo's own references.
 _SUGGESTION_CTX = re.compile(
     r'(split into|could create|create a|for example|e\.g\.|such as|'
-    r'examples?:|add\b.*\bhere|when.*needed|naming|format|add a\b|generat\w*)',
+    r'examples?:|add\b.*\bhere|when.*needed|add a\b)',
     re.IGNORECASE,
+)
+# Where a sentence ends: a full stop before a capital (not the one in
+# "e.g." or "i.e."), a blank line, a list item, a heading or a table cell.
+_SENTENCE_BREAK = re.compile(
+    r'(?<!e\.g)(?<!i\.e)(?<!etc)[.!?]["\')]?\s+(?=[A-Z])|\n\s*\n|\n\s*(?:[-*+]|\d+[.)]|#+)\s|\|'
 )
 
 _TASKFILE_TASK_RE = re.compile(r"^  ([a-z][a-z0-9:_-]+):", re.MULTILINE)
-_MD_LINK_RE = re.compile(r'\[([^\]]*)\]\(([^)]+)\)')
+# `[text](target)` or `[text](target "title")`: the title is not the target.
+_MD_LINK_RE = re.compile(r'\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+(?:"[^"]*"|\'[^\']*\'))?\s*\)')
 # A leading backtick counts as a word boundary: docs write `task ss:x`,
 # and requiring whitespace before `task` silently exempted every one.
 # The trailing lookahead stops `task ss:hygiene:*` (a wildcard in prose)
@@ -124,19 +152,63 @@ _MD_LINK_RE = re.compile(r'\[([^\]]*)\]\(([^)]+)\)')
 # backtick, `(`, `"`). The name never ends in `:`, and a name followed by
 # `:`, `*`, `<` or `{` is a placeholder (`ss:hygiene:<check>`), not a ref.
 _TASK_REF_RE = re.compile(r'(?<![\w-])task\s+([a-z][a-z0-9_-]*(?::[a-z0-9_-]+)+)(?![*:\w<{-])')
-_WF_REF_RE = re.compile(r'\.github/workflows/([a-z0-9_.-]+\.(?:yml|md))')
+_WF_REF_RE = re.compile(r'\.github/workflows/([A-Za-z0-9_.-]+\.(?:ya?ml|md))')
+# A workflow named on its own: `ss-security-sast-check.yml`. Only the
+# `ss-` family, whose names say they are workflows.
+_BARE_WF_REF_RE = re.compile(r'(?<![\w./-])`(ss-[a-z0-9-]+(?:\.lock)?\.ya?ml)`')
+_REF_DEF_RE = re.compile(r'^[ ]{0,3}\[([^\]]+)\]:[ \t]*<?(\S+?)>?(?:[ \t]+(?:"[^"]*"|\'[^\']*\'|\([^)]*\)))?[ \t]*$', re.MULTILINE)
 _BACKTICK_FILE_RE = re.compile(r'`([a-zA-Z0-9_./-]+\.[a-z]{1,4})`')
 
 
-def _get_taskfile_tasks() -> set[str]:
-    tasks: set[str] = set()
-    root = Path("Taskfile.yml")
-    if root.exists():
-        tasks |= {m.group(1) for m in _TASKFILE_TASK_RE.finditer(root.read_text())}
-    ss = Path("Taskfile.ss.yml")
-    if ss.exists():
-        tasks |= {"ss:" + m.group(1) for m in _TASKFILE_TASK_RE.finditer(ss.read_text())}
+_INCLUDES_BLOCK_RE = re.compile(r"^includes:[ \t]*\n((?:[ \t]+.*\n?|[ \t]*\n)*)", re.MULTILINE)
+_INCLUDE_ENTRY_RE = re.compile(r"^  ([A-Za-z0-9_-]+):[ \t]*(.*)$")
+_INCLUDE_TASKFILE_RE = re.compile(r"^\s{4,}taskfile:[ \t]*(.+)$")
+_TASKFILE_NAMES = ("Taskfile.yml", "Taskfile.yaml", "taskfile.yml", "taskfile.yaml")
+
+
+def _taskfile_includes(text: str, base: Path) -> list[tuple[str, Path]]:
+    """(namespace, file) for each entry of a Taskfile's `includes:`, in
+    either form: `docker: ./docker/Taskfile.yml`, or a mapping with a
+    `taskfile:` key. A directory means the Taskfile inside it."""
+    block = _INCLUDES_BLOCK_RE.search(text)
+    found: list[tuple[str, str]] = []
+    for line in (block.group(1).splitlines() if block else []):
+        line = re.sub(r"\s+#.*$", "", line.rstrip())
+        entry = _INCLUDE_ENTRY_RE.match(line)
+        nested = _INCLUDE_TASKFILE_RE.match(line)
+        if entry:
+            found.append((entry.group(1), entry.group(2)))
+        elif nested and found and not found[-1][1]:
+            found[-1] = (found[-1][0], nested.group(1))
+    out: list[tuple[str, Path]] = []
+    for name, value in found:
+        value = value.strip().strip("'\"")
+        if not value or "{{" in value:
+            continue
+        path = base / value
+        if path.is_dir():
+            path = next((path / n for n in _TASKFILE_NAMES if (path / n).is_file()), path)
+        out.append((name, path))
+    return out
+
+
+def _taskfile_tasks(path: Path, prefix: str = "", depth: int = 0) -> set[str]:
+    """The tasks a Taskfile defines, and those of the Taskfiles it
+    includes under their namespaces (`docker:build`)."""
+    if depth > 4 or not path.is_file():
+        return set()
+    text = path.read_text(encoding="utf-8", errors="replace")
+    tasks = {prefix + m.group(1) for m in _TASKFILE_TASK_RE.finditer(text)}
+    for name, included in _taskfile_includes(text, path.parent):
+        tasks |= _taskfile_tasks(included, f"{prefix}{name}:", depth + 1)
     return tasks
+
+
+def _get_taskfile_tasks() -> set[str]:
+    tasks = _taskfile_tasks(Path("Taskfile.yml"))
+    # The shims ship as Taskfile.ss.yml and are included as `ss`; count
+    # them even where the root Taskfile's include could not be read.
+    return tasks | _taskfile_tasks(Path("Taskfile.ss.yml"), "ss:")
 
 
 def _get_workflow_files() -> set[str]:
@@ -150,39 +222,69 @@ def _line_of(content: str, position: int) -> int:
     return content[:position].count("\n") + 1
 
 
+def _is_github_web_path(target_path: str, resolved: Path) -> bool:
+    """Whether a relative link is a GitHub web page (`../../issues/12`,
+    `../../actions/workflows/x.yml`) and not a file.
+
+    A path through `issues`, `actions`, `packages`… is one only when no
+    such directory exists in the repo at that point: a monorepo's
+    `packages/core/README.md` and `.github/actions/setup/action.yml` are
+    files, and a dead link to one is a dead link.
+    """
+    parts = Path(target_path).parts
+    if not any(part in _GITHUB_WEB_PATH_SEGMENTS for part in parts):
+        return False
+    root = Path.cwd().resolve()
+    if not resolved.is_relative_to(root):
+        return True
+    walked = root
+    for part in resolved.relative_to(root).parts:
+        walked = walked / part
+        if part in _GITHUB_WEB_PATH_SEGMENTS:
+            return not walked.is_dir()
+    return False
+
+
+def _links(content: str) -> list[tuple[int, str, str]]:
+    """(position, how the link is written, target) for every inline link
+    and every reference definition outside fenced code (`content` has its
+    fenced blocks emptied: a link in a code sample is an example)."""
+    found = [(m.start(), f"[{m.group(1)}]({m.group(2)})", m.group(2)) for m in _MD_LINK_RE.finditer(content)]
+    found += [(m.start(), f"[{m.group(1)}]: {m.group(2)}", m.group(2)) for m in _REF_DEF_RE.finditer(content)]
+    return sorted(found)
+
+
 def _check_broken_links(md_path: Path) -> list[dict]:
     issues: list[dict] = []
-    content = md_path.read_text()
-    base = md_path.parent
-    for m in _MD_LINK_RE.finditer(content):
-        display, target = m.group(1), m.group(2)
-        if target.startswith(("http://", "https://", "mailto:", "#")):
+    content = _routes.mask_fenced(_routes.read_markdown(md_path))
+    for position, written, target in _links(content):
+        if target.startswith(("http://", "https://", "mailto:", "#", "//")):
             continue
-        target_path = target.split("?")[0].split("#")[0]
+        target_path = unquote(target.split("?")[0].split("#")[0])
         if not target_path:
             continue
-        if any(part in _GITHUB_WEB_PATH_SEGMENTS for part in Path(target_path).parts):
+        # A `/`-rooted link is read from the repo root, as GitHub renders it.
+        resolved = _routes.resolve(md_path, target_path)
+        if resolved is None or resolved.exists() or _is_github_web_path(target_path, resolved):
             continue
-        resolved = (base / target_path).resolve()
-        if not resolved.exists():
-            issues.append({
-                "type": "broken_link",
-                "file": str(md_path),
-                "line": _line_of(content, m.start()),
-                "message": f"Broken link: [{display}]({target}) points to a path that does not exist",
-            })
+        issues.append({
+            "type": "broken_link",
+            "file": md_path.as_posix(),
+            "line": _line_of(content, position),
+            "message": f"Broken link: {written} points to a path that does not exist",
+        })
     return issues
 
 
 def _check_task_references(md_path: Path, valid_tasks: set[str]) -> list[dict]:
     issues: list[dict] = []
-    content = md_path.read_text()
+    content = _routes.read_markdown(md_path)
     for m in _TASK_REF_RE.finditer(content):
         task_name = m.group(1)
         if task_name not in valid_tasks:
             issues.append({
                 "type": "stale_task_ref",
-                "file": str(md_path),
+                "file": md_path.as_posix(),
                 "line": _line_of(content, m.start()),
                 "message": f"Task reference `task {task_name}` not found in Taskfile.yml",
             })
@@ -191,15 +293,26 @@ def _check_task_references(md_path: Path, valid_tasks: set[str]) -> list[dict]:
 
 def _check_workflow_references(md_path: Path, valid_workflows: set[str]) -> list[dict]:
     issues: list[dict] = []
-    content = md_path.read_text()
+    content = _routes.read_markdown(md_path)
     for m in _WF_REF_RE.finditer(content):
         wf_name = m.group(1)
         if wf_name not in valid_workflows:
             issues.append({
                 "type": "stale_workflow_ref",
-                "file": str(md_path),
+                "file": md_path.as_posix(),
                 "line": _line_of(content, m.start()),
                 "message": f"Workflow reference `.github/workflows/{wf_name}` does not exist",
+            })
+    if not valid_workflows:
+        return issues  # no workflows here: a bare name describes another repo's
+    for m in _BARE_WF_REF_RE.finditer(content):
+        wf_name = m.group(1)
+        if wf_name not in valid_workflows and not _ref_is_ignored(wf_name) and not _named_as_an_example(content, m):
+            issues.append({
+                "type": "stale_workflow_ref",
+                "file": md_path.as_posix(),
+                "line": _line_of(content, m.start()),
+                "message": f"Workflow reference `{wf_name}` does not exist in `.github/workflows/`",
             })
     return issues
 
@@ -237,26 +350,64 @@ def _exists_in_repo(ref: str) -> bool:
 
 
 def _ignored_ref_patterns() -> list[str]:
-    raw = config.get("hygiene.docs_accuracy.ignore_refs", []) or []
-    patterns = raw if isinstance(raw, list) else [raw]
+    patterns = config.get_list("hygiene.docs_accuracy.ignore_refs")
     return [str(p).strip().removeprefix("./") for p in patterns if str(p).strip()]
+
+
+def _ref_is_ignored(ref: str) -> bool:
+    return any(fnmatch.fnmatchcase(ref.removeprefix("./"), p) for p in _ignored_ref_patterns())
+
+
+_LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
+
+
+def _list_intro(content: str, position: int) -> str:
+    """The line that introduces the list `position` sits in ("Examples:"),
+    or '' when it is not in a list."""
+    lines = content[:position].split("\n")
+    if not _LIST_ITEM.match(lines[-1]):
+        return ""
+    for line in reversed(lines[:-1]):
+        if not line.strip() or _LIST_ITEM.match(line) or line.startswith((" ", "\t")):
+            continue
+        return line
+    return ""
+
+
+def _sentence_around(content: str, start: int, end: int) -> str:
+    """The sentence (or list item, or table cell) a match sits in, with
+    the line that introduces its list when it is in one."""
+    window = content[max(0, start - 600):start]
+    breaks = list(_SENTENCE_BREAK.finditer(window))
+    begin = start - len(window) + (breaks[-1].end() if breaks else 0)
+    after = _SENTENCE_BREAK.search(content, end, min(len(content), end + 600))
+    sentence = content[begin:after.start() + 1 if after else min(len(content), end + 600)]
+    return f"{_list_intro(content, start)}\n{sentence}"
+
+
+def _named_as_an_example(content: str, m: re.Match) -> bool:
+    return bool(_SUGGESTION_CTX.search(_sentence_around(content, m.start(), m.end())))
+
+
+def _git_ignores(ref: str) -> bool:
+    """Whether `.gitignore` ignores the path: a report, a build output, a
+    local file. No checkout holds one, so a doc naming it is not stale."""
+    return bool(_tools.git_stdout(os.getcwd(), "check-ignore", "--", ref.removeprefix("./")))
 
 
 def _should_skip_file_ref(ref: str, ext: str, base: Path, content: str, m: re.Match) -> bool:
     if _ref_is_placeholder_or_external(ref, ext):
         return True
-    if any(fnmatch.fnmatchcase(ref.removeprefix("./"), p) for p in _ignored_ref_patterns()):
+    if _ref_is_ignored(ref):
         return True
     if Path(ref).exists() or (base / ref).exists() or _exists_in_repo(ref):
         return True
-    start = max(0, m.start() - 250)
-    end = min(len(content), m.end() + 250)
-    return bool(_SUGGESTION_CTX.search(content[start:end]))
+    return _named_as_an_example(content, m) or _git_ignores(ref)
 
 
 def _check_source_file_references(md_path: Path) -> list[dict]:
     issues: list[dict] = []
-    content = md_path.read_text()
+    content = _routes.read_markdown(md_path)
     base = md_path.parent
     for m in _BACKTICK_FILE_RE.finditer(content):
         ref = m.group(1)
@@ -265,7 +416,7 @@ def _check_source_file_references(md_path: Path) -> list[dict]:
             continue
         issues.append({
             "type": "stale_file_ref",
-            "file": str(md_path),
+            "file": md_path.as_posix(),
             "line": _line_of(content, m.start()),
             "message": f"Possible stale file reference: `{ref}` not found on disk",
         })
@@ -327,8 +478,7 @@ def _collect_extra_targets(
     primary = set(primary_targets if primary_targets is not None else _collect_targets())
     excludes = _docs.exclude_patterns()
     root = Path.cwd().resolve()
-    raw = config.get("hygiene.docs_accuracy.extra_paths", []) or []
-    patterns = raw if isinstance(raw, list) else [raw]
+    patterns = config.get_list("hygiene.docs_accuracy.extra_paths")
     out: list[Path] = []
     for pattern in patterns:
         for hit in _glob_extra_pattern(pattern, root):
@@ -419,7 +569,7 @@ def _check_repo_links(path: Path, owner: str, repo: str) -> list[dict]:
         target = ref_and_path.split("/", 1)[1]
         issues.append({
             "type": "broken_repo_link",
-            "file": str(path),
+            "file": path.as_posix(),
             "line": _line_of(content, m.start()),
             "message": f"Link into this repo points at `{target}`, which does not exist",
         })

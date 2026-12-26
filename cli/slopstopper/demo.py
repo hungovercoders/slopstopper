@@ -137,8 +137,18 @@ def write(dest: Path, force: bool = False) -> tuple[list[str], list[str]]:
     """
     written: list[str] = []
     skipped: list[str] = []
-    for published, source in files():
-        target = dest / published
+    targets = [(dest / published, source) for published, source in files()]
+    # Discover layout conflicts before --force can overwrite earlier files.
+    for target, _ in targets:
+        if not target.is_symlink() and target.is_dir():
+            raise IsADirectoryError(f"{target} is a directory, where the demo needs a file")
+        for parent in target.parents:
+            if parent.exists() and not parent.is_dir():
+                raise NotADirectoryError(f"{parent} is a file, where the demo needs a directory")
+            if parent == dest:
+                break
+
+    for target, source in targets:
         # A symlink is never written through: that would land the file
         # wherever the link points, outside the demo. Without force it
         # counts as already there (a dangling one included); with force
@@ -148,8 +158,6 @@ def write(dest: Path, force: bool = False) -> tuple[list[str], list[str]]:
                 skipped.append(str(target))
                 continue
             target.unlink()
-        elif target.is_dir():
-            raise IsADirectoryError(f"{target} is a directory, where the demo needs a file")
         elif target.exists() and not force:
             skipped.append(str(target))
             continue

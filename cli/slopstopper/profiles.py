@@ -1,6 +1,6 @@
 """Project-shape profiles: presets over `workflows.disabled`.
 
-Not every check applies to every repo. The nine browser-and-SEO
+Not every check applies to every repo. The ten browser-and-SEO
 reliability checks (smoke, E2E, accessibility, Core Web Vitals, SEO, broken
 links, llms.txt, robots.txt, sitemap) assume HTML, a DOM and a public
 web surface. On an HTTP API they don't no-op. They build, serve and
@@ -42,6 +42,7 @@ Configuration (.slopstopper.yml):
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path, PurePosixPath
 
 from slopstopper import config
@@ -114,12 +115,28 @@ def active_name() -> str:
     """The repo's profile from .slopstopper.yml, or the default if unset.
 
     An unrecognised name resolves to the default rather than raising,
-    because a typo should not quietly disable a different set of checks. The
-    caller-facing warning lives in `validate()`.
+    because a typo should not quietly disable a different set of checks. It
+    is warned about on stderr, with the message `validate()` builds.
     """
     raw = config.get("profile")
     name = str(raw).strip() if raw else ""
-    return name if describe(name) else default_name()
+    if describe(name):
+        return name
+    _warn_unknown_once()
+    return default_name()
+
+
+_WARNED_UNKNOWN: set[str] = set()
+
+
+def _warn_unknown_once() -> None:
+    """Say on stderr that `profile:` is not a profile, once per name, so
+    every command that resolves it (install, doctor, checks list) says so
+    and not only `profile show`."""
+    message = validate()
+    if message and message not in _WARNED_UNKNOWN:
+        _WARNED_UNKNOWN.add(message)
+        print(f"⚠  {message}", file=sys.stderr)
 
 
 def validate() -> str | None:
@@ -147,16 +164,28 @@ def _config_list(key: str) -> set[str]:
     as written, so `ss-hygiene-doc-updater.md` matches the shipped file
     and an adopter's `custom.yaml` is not turned into `custom.yaml.yml`.
     """
-    raw = config.get(key, [])
-    if not isinstance(raw, list):
-        return set()
     out = set()
-    for item in raw:
+    for item in config.get_list(key):
         name = str(item).strip()
         if not name:
             continue
+        if not _is_workflow_filename(name):
+            # The installer deletes what `workflows.disabled` names, so an
+            # entry with a path in it would reach outside the workflows
+            # directory.
+            print(
+                f"⚠  slopstopper.config: {key} entry {name!r} is not a workflow file name"
+                " (a name such as ss-security-dast-check.yml, with no path) and was ignored",
+                file=sys.stderr,
+            )
+            continue
         out.add(name if PurePosixPath(name).suffix else f"{name}.yml")
     return out
+
+
+def _is_workflow_filename(name: str) -> bool:
+    """One file name, with no directory part and nothing that climbs out."""
+    return "/" not in name and "\\" not in name and name not in (".", "..") and not name.startswith(".")
 
 
 def effective_disabled() -> set[str]:
@@ -200,6 +229,7 @@ CHECK_WORKFLOWS: dict[str, str] = {
     "hygiene:openapi": "ss-hygiene-openapi-check.yml",
     "hygiene:privacy": "ss-hygiene-privacy-check.yml",
     "reliability:accessibility": "ss-reliability-accessibility-check.yml",
+    "reliability:agent-markdown": "ss-reliability-agent-markdown-check.yml",
     "reliability:api-health": "ss-reliability-api-health-check.yml",
     "reliability:api-latency": "ss-reliability-api-latency-check.yml",
     "reliability:broken-links": "ss-reliability-broken-links-check.yml",
@@ -332,10 +362,12 @@ def _first_match(root: Path, patterns: tuple[str, ...]) -> str | None:
     """First path under `root` matching any glob, as a repo-relative string."""
     for pattern in patterns:
         for hit in root.glob(pattern):
-            parts = set(hit.parts)
-            if parts & {"node_modules", ".git", "dist", "build", ".ss", "coverage"}:
+            relative = hit.relative_to(root)
+            # The parts under the repo, not of the repo's own location: a
+            # repo checked out at …/build/site is not build output.
+            if set(relative.parts) & {"node_modules", ".git", "dist", "build", ".ss", "coverage"}:
                 continue
-            return str(hit.relative_to(root))
+            return str(relative)
     return None
 
 

@@ -29,6 +29,7 @@ Configuration (.slopstopper.yml, all optional):
       coverage:
         pr: changed     # see slopstopper.discovery for the resolution order
         main: sitemap
+      workers: 2        # pages checked at once (see checks/_playwright.py)
 
 See .slopstopper.yml.example for the canonical schema and coverage
 modes.
@@ -77,10 +78,8 @@ META = {
 
 def _build_env(url: str, ci_mode: bool) -> dict[str, str]:
     env = _playwright.base_env(CHECK, url, ci_mode)
-    if "ACCESSIBILITY_PAGES" not in env:
-        pages = discovery.pages_csv("accessibility")
-        if pages is not None:
-            env["ACCESSIBILITY_PAGES"] = pages
+    if not env.get("ACCESSIBILITY_PAGES", "").strip():
+        _playwright.default_pages(env, "ACCESSIBILITY_PAGES", discovery.pages_csv("accessibility"))
     return env
 
 

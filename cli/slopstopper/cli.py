@@ -54,8 +54,19 @@ Subcommands:
         [--json]                    site with the AGENTS.md-first layout on
                                     which a few hygiene checks fail on purpose,
                                     for the course, the tapes and the evals.
+  ruleset [--check] [--apply]       Write .github/rulesets/slopstopper.json: a
+        [--source {actions,any}]    GitHub ruleset that requires the check of
+        [--json]                    every installed ss-* workflow before a merge
+                                    into the default branch. --check compares
+                                    without writing; --apply creates or updates
+                                    it on GitHub with gh (admin rights needed).
+  markdown build <dir> [--check]    Write a markdown twin (<page>.html.md) beside
+        [--base-url <url>]          every .html page under <dir>, from the page's
+        [--no-link] [--exclude <g>] content, and name it in the page's head: what
+                                    reliability:agent-markdown audits. --check
+                                    writes nothing and exits 1 when one is stale.
 
-`run`, `doctor`, `profile`, `config get`, `checks list` and `demo` take `--json`
+`run`, `doctor`, `profile`, `config get`, `checks list`, `demo` and `ruleset` take `--json`
 and then print one JSON value and nothing else on stdout, so a skill, a
 workflow or a script can read it without parsing the decorated text. The
 shapes are a public contract, documented next to the exit codes in
@@ -88,8 +99,10 @@ from slopstopper import (
     discovery,
     emit as emit_mod,
     installer,
+    markdown as markdown_mod,
     output,
     profiles,
+    ruleset as ruleset_mod,
     templates,
     workflow_state,
 )
@@ -118,7 +131,9 @@ Commands:
   serve      Run the bundled static server
   checks     List available checks
   doctor     Verify install + required tools
+  badges     Print a README status-badges block for the installed workflows
   profile    Inspect the repo's project-shape profile (ui / api / library)
+  cloudflare Helpers for repos deployed by Cloudflare Workers Builds
   demo       Write a small demo repo that some checks fail on, to try the suite
   install    Write the suite into a repo: workflows, shims, seeds, hook, skills
 
@@ -181,6 +196,8 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_profile(sub)
     _add_cloudflare(sub)
     _add_demo(sub)
+    _add_ruleset(sub)
+    _add_markdown(sub)
     _add_install(sub)
 
     return parser
@@ -258,9 +275,10 @@ def _add_emit(sub) -> None:
     p.add_argument(
         "--status",
         choices=["pass", "fail", "warn", "error"],
-        default="fail",
+        default=None,
         help=(
-            "The check's own outcome, as the workflow saw it (default: fail). "
+            "The check's own outcome, as the workflow saw it (default: what the last "
+            "`slopstopper run` of the check exited with, or fail when none was recorded). "
             "'warn' is for the advisory checks that report findings while exiting 0; "
             "'error' is exit 2, the check could not run, so the comment names the cause "
             "rather than claiming a finding. "
@@ -467,7 +485,9 @@ def _add_serve(sub) -> None:
             "Environment:\n"
             "  PORT                    default 8080\n"
             "  SERVE_ROOT              explicit build-output dir\n"
-            "  SS_SERVER_HEADERS       explicit headers file (JSON rules or _headers), over headers.source\n\n"
+            "  SS_SERVER_HEADERS       explicit headers file (JSON rules or _headers), over headers.source\n"
+            "  SERVE_HTML_HANDLING     auto (default): /foo serves foo.html, /dir redirects to /dir/;\n"
+            "                          none: only the file the URL names. Over serve.html_handling\n\n"
             "Examples:\n"
             "  slopstopper serve\n"
             "  PORT=8000 SERVE_ROOT=dist/client slopstopper serve\n"
@@ -546,7 +566,7 @@ def _add_profile(sub) -> None:
         description=(
             "A profile is a named preset for `workflows.disabled`: it switches\n"
             "off the checks a repo of that shape has no use for. `profile: api`\n"
-            "drops the nine browser-and-SEO reliability checks, which assume\n"
+            "drops the ten browser-and-SEO reliability checks, which assume\n"
             "HTML and a public web surface and go red rather than no-op on an\n"
             "API. Set it in .slopstopper.yml; `workflows.enabled` takes an\n"
             "individual check back out of the profile's set.\n"
@@ -662,6 +682,10 @@ _DISPATCHERS = {
         skills=not a.no_skills, hooks=not a.no_hooks, topic=not a.no_topic, only=a.only,
     )),
     "demo":      lambda a: _dispatch_demo(a.out, force=a.force, as_json=a.json),
+    "ruleset":   lambda a: ruleset_mod.command(check=a.check, apply_it=a.apply, source=a.source, as_json=a.json),
+    "markdown":  lambda a: markdown_mod.command(
+        a.directory, check=a.check, base_url=a.base_url, link=not a.no_link, exclude=a.exclude,
+    ),
 }
 
 
@@ -699,6 +723,109 @@ def _add_demo(sub) -> None:
     )
 
 
+def _add_markdown(sub) -> None:
+    p = sub.add_parser(
+        "markdown",
+        help="Write a markdown twin beside every HTML page of a static site, for AI agents to read",
+        description=(
+            "Markdown twins for a site whose pages are HTML files on disk: a\n"
+            "hand-written site, or the output directory of a build.\n"
+        ),
+    )
+    sub2 = p.add_subparsers(dest="markdown_action", required=True)
+    b = sub2.add_parser(
+        "build",
+        help="Write <page>.html.md beside every .html page under a directory",
+        description=(
+            "Write each page's content as markdown at the page's own path plus .md\n"
+            "(guide.html.md; index.html.md for a directory URL) and name it in the\n"
+            "page's head with <link rel=\"alternate\" type=\"text/markdown\">. An AI\n"
+            "agent then reads the page without its head, navigation, scripts and\n"
+            "markup. The files are static, so any host serves them and a pull\n"
+            "request's local build has them; reliability:agent-markdown audits them.\n\n"
+            "The twin is the page's <main> (else [role=main], the first <article>, or\n"
+            "the body without its header, footer, nav and aside), its <h1> first.\n"
+            "Scripts, styles, inline SVG, form controls and anything hidden are left\n"
+            "out. Links are made absolute under --base-url, which defaults to\n"
+            "urls.production in .slopstopper.yml; with neither they stay as written.\n\n"
+            "Two things are written: the twin, and one <link> line in a page's head\n"
+            "when the page does not name its twin yet. Nothing is deleted: a twin\n"
+            "whose page is gone is named for you to remove. Run it after the site's\n"
+            "build, or after editing a page when the twins are committed.\n\n"
+            "A site generated from markdown is better served by publishing that\n"
+            "source beside each page; this is for sites where the HTML is all there is.\n\n"
+            "Exit codes: 0 every twin written or current; 1 (--check) a twin is stale,\n"
+            "missing or stray, or a page does not name its twin; 2 no such directory,\n"
+            "or no .html page under it."
+        ),
+        epilog=(
+            "Examples:\n"
+            "  slopstopper markdown build dist                  # after the build, before the deploy\n"
+            "  slopstopper markdown build app --check           # are the committed twins current?\n"
+            "  slopstopper markdown build public --exclude 'drafts/*' --exclude 404.html\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    b.add_argument("directory", help="the directory the site's .html pages are in (dist, public, app …)")
+    b.add_argument("--check", action="store_true", help="write nothing; exit 1 when a run would change something")
+    b.add_argument(
+        "--base-url", default=None, metavar="URL",
+        help="the site's address, to make links absolute (default: urls.production; pass '' to keep links as written)",
+    )
+    b.add_argument("--no-link", action="store_true", help="leave the pages alone: write twins only, add no <link> to a page's head")
+    b.add_argument(
+        "--exclude", action="append", default=[], metavar="GLOB",
+        help="skip pages whose path under the directory matches (repeatable), e.g. 'drafts/*' or 404.html",
+    )
+
+
+def _add_ruleset(sub) -> None:
+    p = sub.add_parser(
+        "ruleset",
+        help="Write (and optionally apply) a GitHub ruleset that requires the installed checks before a merge",
+        description=(
+            f"Write {ruleset_mod.RULESET_PATH.as_posix()}: a GitHub repository ruleset on the\n"
+            "default branch that requires the check of every installed ss-*.yml workflow\n"
+            "before a pull request can merge. The list is read from the workflows on\n"
+            "disk, so it follows the repo's profile; a workflow whose check cannot be\n"
+            "relied on to report on every pull request (a `paths:` filter, a matrix, a\n"
+            "computed job name) is left out and named.\n\n"
+            "Nothing changes on GitHub until the ruleset is applied: with --apply (gh,\n"
+            "admin rights on the repo), or by importing the file under Settings → Rules\n"
+            "→ Rulesets. Once it is in force, a commit reaches the default branch only\n"
+            "through a pull request whose required checks passed, direct pushes included.\n\n"
+            "Slopstopper owns the list of checks and nothing else. A re-run keeps every\n"
+            "other field of the file, and --apply on an existing ruleset sends only the\n"
+            "rules, so a bypass or another rule you added stays. Run it again after any\n"
+            "refresh that adds, removes or renames a check.\n\n"
+            "Exit codes: 0 written, matching (--check) or applied; 1 the file is out of\n"
+            "date (--check); 2 nothing to require, no file to compare, or GitHub refused."
+        ),
+        epilog=(
+            "Examples:\n"
+            "  slopstopper ruleset              # write or refresh the file\n"
+            "  slopstopper ruleset --check      # is the file still in step?\n"
+            "  slopstopper ruleset --apply      # write it, then create/update it on GitHub\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="write nothing; exit 1 when the file is out of date with the installed workflows")
+    mode.add_argument("--apply", action="store_true", help="after writing the file, create or update the ruleset on GitHub with gh")
+    p.add_argument(
+        "--source", choices=["actions", "any"], default=None,
+        help=(
+            "actions: each check must come from the GitHub Actions app (the default for a new file). "
+            "any: accept the name from any source, for GitHub Enterprise Server, whose app id differs. "
+            "Omitted, an existing file keeps what it has"
+        ),
+    )
+    p.add_argument(
+        "--json", action="store_true",
+        help="print one JSON object ({path, exists, current, written, applied, required, left_out, added, removed}, or {error}) on stdout",
+    )
+
+
 def _add_install(sub) -> None:
     p = sub.add_parser(
         "install",
@@ -721,7 +848,7 @@ def _add_install(sub) -> None:
             "Profiles (--profile) tailor the suite to the repo's shape:\n"
             "  ui       a site or app that serves HTML. Every check applies (default);\n"
             "           the four API checks once the repo shows an API.\n"
-            "  api      JSON/gRPC endpoints with no browser surface. Drops the nine\n"
+            "  api      JSON/gRPC endpoints with no browser surface. Drops the ten\n"
             "           browser-and-SEO reliability checks.\n"
             "  library  a library, CLI or package with no deployed surface. Also drops\n"
             "           DAST, CSP exceptions and the four API checks.\n"
@@ -744,11 +871,17 @@ def _add_install(sub) -> None:
         "--profile", default=os.environ.get("SLOPSTOPPER_PROFILE") or None, metavar="NAME",
         help=f"write this profile into .slopstopper.yml and install its check set ({' | '.join(profiles.names())})",
     )
-    p.add_argument("--no-task", action="store_true", default=bool(os.environ.get("SLOPSTOPPER_NO_TASK")), help="workflows call slopstopper-cli directly instead of task ss:*")
-    p.add_argument("--no-skills", action="store_true", default=bool(os.environ.get("SLOPSTOPPER_NO_SKILLS")), help="skip the Claude Code skills")
-    p.add_argument("--no-hooks", action="store_true", default=bool(os.environ.get("SLOPSTOPPER_NO_HOOKS")), help="skip the pre-push hygiene hook")
-    p.add_argument("--no-topic", action="store_true", default=bool(os.environ.get("SLOPSTOPPER_NO_TOPIC")), help="don't add the `slopstopper` repo topic via gh")
+    p.add_argument("--no-task", action="store_true", default=_env_flag("SLOPSTOPPER_NO_TASK"), help="workflows call slopstopper-cli directly instead of task ss:*")
+    p.add_argument("--no-skills", action="store_true", default=_env_flag("SLOPSTOPPER_NO_SKILLS"), help="skip the Claude Code skills")
+    p.add_argument("--no-hooks", action="store_true", default=_env_flag("SLOPSTOPPER_NO_HOOKS"), help="skip the pre-push hygiene hook")
+    p.add_argument("--no-topic", action="store_true", default=_env_flag("SLOPSTOPPER_NO_TOPIC"), help="don't add the `slopstopper` repo topic via gh")
     p.add_argument("--only", choices=["skills"], default=None, help="write only this part of the suite (skills: the two Claude Code skills) and touch nothing else")
+
+
+def _env_flag(name: str) -> bool:
+    """Whether an on/off environment variable is on. `NAME=0` and
+    `NAME=false` are off, as anyone setting them means."""
+    return os.environ.get(name, "").strip().lower() not in ("", "0", "false", "no", "off")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -823,6 +956,13 @@ def _stdout_to_stderr():
 def _run_check(check_name: str, check_args: list[str]) -> int:
     try:
         return REGISTRY[check_name](check_args)
+    except SystemExit as stop:
+        # A check's own argument parser exits on a bad flag (2) or on
+        # --help (0). Returned rather than raised, so `run --json` still
+        # prints its object.
+        if stop.code is None:
+            return 0
+        return stop.code if isinstance(stop.code, int) else EXIT_CANNOT_RUN
     except Exception:  # noqa: BLE001
         # Any crash means "could not run". Python's default for an uncaught
         # exception is exit 1, which the contract (and every workflow gate)
@@ -936,6 +1076,9 @@ def _dispatch_config_get(key: str, default: str | None, as_json: bool = False) -
         print("")
     elif isinstance(value, list):
         print(",".join(str(v) for v in value))
+    elif isinstance(value, dict):
+        # A section, not a value: JSON, never a Python repr.
+        print(_json.dumps(value))
     else:
         print(value)
     return 0
@@ -993,6 +1136,10 @@ def _dispatch_serve() -> int:
     source = config.get("headers.source")
     if source and not os.environ.get("SS_SERVER_HEADERS") and Path(str(source)).is_file():
         os.environ["SS_SERVER_HEADERS"] = str(source)
+    # How URLs map to files, so the local server routes like the host does.
+    handling = config.get("serve.html_handling")
+    if handling and not os.environ.get("SERVE_HTML_HANDLING"):
+        os.environ["SERVE_HTML_HANDLING"] = str(handling)
     os.execvp("node", ["node", str(server_path)])
     return 1  # unreachable, because execvp doesn't return on success
 
@@ -1006,7 +1153,7 @@ def _dispatch_templates(action: str, name: str | None) -> int:
         return 0
     if action == "path":
         try:
-            print(templates.template_path(name))  # type: ignore[arg-type]
+            print(Path(templates.template_path(name)).resolve())  # type: ignore[arg-type]
         except KeyError:
             print(f"❌ unknown template: {name}", file=sys.stderr)
             print(
@@ -1033,7 +1180,7 @@ def _dispatch_templates(action: str, name: str | None) -> int:
 
 
 def _dispatch_emit(
-    check_name: str, target: str, *, on_pass: str | None = None, status: str = "fail"
+    check_name: str, target: str, *, on_pass: str | None = None, status: str | None = None
 ) -> int:
     """Look up the check's META dict (from its module) and emit."""
     if check_name not in REGISTRY:
@@ -1146,8 +1293,14 @@ def _dispatch_checks_list(category: str | None, as_json: bool) -> int:
 # is now a runtime dependency of slopstopper-cli (see pyproject.toml),
 # so it's always in the venv that `python -m lizard` resolves against.
 # Doctor no longer needs to check for it.
-_DOCTOR_TOOLS: list[tuple[str, str | None, str]] = [
-    ("node", None, "Install Node.js (https://nodejs.org/), which Playwright, Lighthouse and the server need"),
+# The checks that drive a browser or the bundled server, and so need node.
+_NODE_CHECKS = (
+    "reliability:smoke", "reliability:e2e", "reliability:accessibility",
+    "reliability:cwv", "reliability:broken-links",
+)
+
+_DOCTOR_TOOLS: list[tuple[str, str | tuple[str, ...] | None, str]] = [
+    ("node", _NODE_CHECKS, "Install Node.js (https://nodejs.org/), which Playwright, Lighthouse and the server need"),
     ("gh", None, "Install GitHub CLI (https://cli.github.com/), which `slopstopper emit` needs"),
     ("semgrep", "security:sast", "pip install --user semgrep  or  brew install semgrep"),
     ("gitleaks", "security:secrets", "brew install gitleaks  or  apt-get install gitleaks"),
@@ -1192,12 +1345,26 @@ def _check_is_disabled(check_name: str, disabled: set[str]) -> bool:
     return profiles.check_is_disabled(check_name, disabled)
 
 
+_TASK_TOOL = ("task", None, "Install Task (https://taskfile.dev/installation/), or run `mise install` where mise.toml pins it")
+
+
+def _doctor_tools_for_repo() -> list[tuple[str, str | tuple[str, ...] | None, str]]:
+    """The tools to probe here. `task` is one of them where the repo has the
+    `task ss:*` shims, which the hook and (by default) the workflows call."""
+    tools = list(_DOCTOR_TOOLS)
+    if Path("Taskfile.ss.yml").is_file():
+        tools.insert(2, _TASK_TOOL)
+    return tools
+
+
 def _doctor_tool_rows(disabled: set[str]) -> list[dict]:
     """One row per external tool: `status` is ok, missing, broken (on PATH
-    but `--version` fails) or skipped (unusable, but only a check this
-    repo doesn't carry needs it)."""
+    but `--version` fails) or skipped (unusable, but only checks this
+    repo doesn't carry need it)."""
     rows = []
-    for tool, needed_by, hint in _DOCTOR_TOOLS:
+    for tool, needs, hint in _doctor_tools_for_repo():
+        checks = (needs,) if isinstance(needs, str) else tuple(needs or ())
+        needed_by = ", ".join(checks) or None
         path = shutil.which(tool)
         row = {
             "tool": tool,
@@ -1219,7 +1386,7 @@ def _doctor_tool_rows(disabled: set[str]) -> list[dict]:
         else:
             row["problem"] = "not installed"
             row["status"] = "missing"
-        if needed_by and _check_is_disabled(needed_by, disabled):
+        if checks and all(_check_is_disabled(check, disabled) for check in checks):
             row["status"] = "skipped"
         rows.append(row)
     return rows
@@ -1238,7 +1405,7 @@ def _doctor_tools(rows: list[dict]) -> int:
         if status == "skipped":
             output.info(
                 f"{tool:<10} {problem}, but only {needed_by} needs it and this "
-                f"repo doesn't carry that check (profile: {profiles.active_name()} / "
+                f"repo doesn't carry that (profile: {profiles.active_name()} / "
                 f"workflows.disabled), so skipping"
             )
             continue

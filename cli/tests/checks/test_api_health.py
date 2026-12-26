@@ -296,3 +296,27 @@ def test_report_lists_issues_and_the_body_preview():
 def test_meta_is_declared_for_emit():
     assert api_health.META["report_path"].endswith("api-health-report.md")
     assert api_health.META["comment_discriminator"]
+
+
+# ── an empty body is a failure only where one was asked for ──────
+
+
+def test_a_204_endpoint_passes(monkeypatch):
+    """`204 No Content` is a common readiness answer, and the README's own
+    example uses it. It failed with "response body is empty"."""
+    _stub_fetch(monkeypatch, status=204, content_type="", body="")
+    result = api_health._audit("https://api.example.com", _opts(expect_status=204))
+    assert result["status"] == "pass", result
+
+
+def test_a_204_endpoint_cannot_meet_declared_fields(monkeypatch):
+    _stub_fetch(monkeypatch, status=204, content_type="", body="")
+    result = api_health._audit("https://api.example.com", _opts(expect_status=204, require_fields=["status"]))
+    assert result["status"] == "fail"
+    assert any("204 response has no body" in i for i in result["issues"])
+
+
+def test_an_empty_body_passes_when_no_json_is_required(monkeypatch):
+    _stub_fetch(monkeypatch, content_type="text/plain", body="")
+    result = api_health._audit("https://api.example.com", _opts(require_json=False))
+    assert result["status"] == "pass", result

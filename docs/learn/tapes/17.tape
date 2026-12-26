@@ -40,7 +40,7 @@ Sleep 2s
 # 4. The issue a red check raises on main
 Type "clear" Enter
 Wait+Line@5m /(^|\s)\$$/
-Type `grep -n "conclusion == 'failure'" -A1 .github/workflows/ss-workflow-failure-issue.yml` Enter
+Type 'grep -n "workflow_run.head_branch ==" -B3 -A1 .github/workflows/ss-workflow-failure-issue.yml' Enter
 Wait+Line@5m /(^|\s)\$$/
 Sleep 2s
 

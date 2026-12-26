@@ -35,7 +35,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from slopstopper import __version__, config, emit, output, profiles, suite, workflow_state
+from slopstopper import __version__, config, emit, output, profiles, ruleset, suite, workflow_state
 from slopstopper.templates import PACKAGE_DATA_DIR
 
 REPO_URL = "https://github.com/hungovercoders/slopstopper"
@@ -58,6 +58,7 @@ DYNAMIC_LABELS = (
     ("ss-reliability-seo-check.yml", "SEO"),
     ("ss-reliability-broken-links-check.yml", "Broken Links"),
     ("ss-reliability-llms-txt-check.yml", "llms.txt"),
+    ("ss-reliability-agent-markdown-check.yml", "Agent Markdown"),
     ("ss-reliability-robots-txt-check.yml", "robots.txt"),
     ("ss-reliability-sitemap-check.yml", "Sitemap"),
     ("ss-reliability-api-health-check.yml", "API Health"),
@@ -135,21 +136,35 @@ def _run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
 TASKFILE_INCLUDE = "version: '3'\n\nincludes:\n  ss:\n    taskfile: ./Taskfile.ss.yml\n"
 
 
+# Every name Task looks for, in the order it looks. A Taskfile.yml written
+# beside an adopter's Taskfile.yaml would be found first and hide their tasks.
+TASKFILE_NAMES = (
+    "Taskfile.yml", "taskfile.yml", "Taskfile.yaml", "taskfile.yaml",
+    "Taskfile.dist.yml", "taskfile.dist.yml", "Taskfile.dist.yaml", "taskfile.dist.yaml",
+)
+
+
+def existing_taskfile(target: Path) -> Path | None:
+    """The adopter's own Taskfile, under whichever name Task supports."""
+    present = {p.name for p in target.iterdir() if p.is_file()} if target.is_dir() else set()
+    return next((target / name for name in TASKFILE_NAMES if name in present), None)
+
+
 def install_taskfiles(root: Path, target: Path) -> None:
     _copy(root / suite.TASKFILE, target / suite.TASKFILE)
     output.success("Taskfile.ss.yml installed (refreshed)")
-    taskfile = target / "Taskfile.yml"
-    if not taskfile.is_file():
-        _write(taskfile, TASKFILE_INCLUDE)
+    taskfile = existing_taskfile(target)
+    if taskfile is None:
+        _write(target / "Taskfile.yml", TASKFILE_INCLUDE)
         output.success("Taskfile.yml installed")
         return
     text = _read(taskfile)
     if re.search(r"^\s+ss:\s*$", text, re.M) or "Taskfile.ss.yml" in text:
-        output.info("Taskfile.yml already references Taskfile.ss.yml, so no changes are needed")
+        output.info(f"{taskfile.name} already references Taskfile.ss.yml, so no changes are needed")
         return
-    output.warn("Taskfile.yml already exists, so leaving it alone.")
+    output.warn(f"{taskfile.name} already exists, so leaving it alone.")
     _line()
-    _line("  Add the following block to your existing Taskfile.yml so the")
+    _line(f"  Add the following block to your existing {taskfile.name} so the")
     _line("  SlopStopper tasks become available as 'task ss:<name>':")
     _line()
     _line("    includes:")
@@ -217,26 +232,40 @@ def mise_config_path(target: Path) -> Path:
     return target / "mise.toml"
 
 
-def _tool_pattern(key: str) -> re.Pattern[str]:
-    return re.compile(rf'^\s*"?{re.escape(key)}"?\s*=', re.M)
+_TOOLS_HEADER = re.compile(r"^[ \t]*\[tools\][ \t]*(#.*)?$", re.M)
+_INLINE_TOOLS = re.compile(r"^[ \t]*tools[ \t]*=[ \t]*\{", re.M)
+
+
+def _tools_section(text: str) -> str:
+    """The body of the `[tools]` table: the lines after its header up to the
+    next table. A key of the same name under another table (`node` under
+    `[env]`) is not a tool."""
+    header = _TOOLS_HEADER.search(text)
+    if not header:
+        return ""
+    rest = text[header.end():]
+    following = re.search(r"^[ \t]*\[", rest, re.M)
+    return rest[:following.start()] if following else rest
+
+
+def _mise_tools(cfg: Path) -> str:
+    return _tools_section(_read(cfg)) if cfg.is_file() else ""
 
 
 def has_mise_tool(cfg: Path, key: str) -> bool:
-    return cfg.is_file() and bool(_tool_pattern(key).search(_read(cfg)))
+    return bool(re.search(rf'^\s*"?{re.escape(key)}"?\s*=', _mise_tools(cfg), re.M))
 
 
 def read_mise_tool(cfg: Path, key: str) -> str | None:
     """The version a [tools] entry pins, or None when there is no entry."""
-    if not cfg.is_file():
-        return None
-    match = re.search(rf'^\s*"?{re.escape(key)}"?\s*=\s*"([^"]*)"', _read(cfg), re.M)
+    match = re.search(rf'^\s*"?{re.escape(key)}"?\s*=\s*"([^"]*)"', _mise_tools(cfg), re.M)
     return match.group(1) if match else None
 
 
 def seed_mise_tool(cfg: Path, key: str, version: str) -> bool:
     """Add a [tools] entry when there is none: the file and the section are
     created when absent, other entries are left as they are. Returns whether
-    the entry was written."""
+    the entry is there afterwards because this call wrote it."""
     if has_mise_tool(cfg, key):
         return False
     line = f'"{key}" = "{version}"'
@@ -246,11 +275,18 @@ def seed_mise_tool(cfg: Path, key: str, version: str) -> bool:
     text = _read(cfg)
     if not text.endswith("\n"):
         text += "\n"
-    if re.search(r"^\[tools\]", text, re.M):
-        _write(cfg, re.sub(r"^\[tools\]\n", f"[tools]\n{line}\n", text, count=1, flags=re.M))
+    if _INLINE_TOOLS.search(text):
+        # A second `[tools]` table beside `tools = { … }` is invalid TOML.
+        output.warn(f"{cfg.name} declares its tools as an inline table, so it was left as it is.")
+        output.info(f"  Add this entry to it:  {line}")
+        return False
+    header = _TOOLS_HEADER.search(text)
+    if header:
+        # After the header line, whatever follows `[tools]` on it (a comment).
+        _write(cfg, f"{text[:header.end()]}\n{line}{text[header.end():]}")
     else:
         _write(cfg, text + f"\n[tools]\n{line}\n")
-    return True
+    return has_mise_tool(cfg, key)
 
 
 def read_legacy_key(cfg: Path, key: str) -> str | None:
@@ -279,7 +315,10 @@ def strip_legacy_key(cfg: Path, key: str, heading: str) -> None:
 
 
 def target_has_node_pin(target: Path, cfg: Path) -> bool:
-    return (target / ".node-version").is_file() or (target / ".nvmrc").is_file() or has_mise_tool(cfg, "node")
+    if (target / ".node-version").is_file() or (target / ".nvmrc").is_file() or has_mise_tool(cfg, "node"):
+        return True
+    tool_versions = target / ".tool-versions"
+    return tool_versions.is_file() and bool(re.search(r"^(nodejs|node)\s", _read(tool_versions), re.M))
 
 
 def seed_toolchain_pin(target: Path) -> str:
@@ -294,6 +333,8 @@ def seed_toolchain_pin(target: Path) -> str:
     strip_legacy_key(cfg, "node_version", "# ── Node version pin")
     if seed_mise_tool(mcfg, "pipx:slopstopper-cli", legacy or __version__):
         output.success(f"slopstopper-cli {legacy or __version__} pinned in {mcfg.name}")
+    elif not has_mise_tool(mcfg, "pipx:slopstopper-cli"):
+        output.warn(f"slopstopper-cli is not pinned in {mcfg.name}, so CI and the pre-push hook will not find it.")
     seed_mise_tool(mcfg, "task", "3")
     if not target_has_node_pin(target, mcfg):
         seed_mise_tool(mcfg, "node", DEFAULT_NODE_VERSION)
@@ -431,6 +472,114 @@ def rewrite_without_task(target: Path) -> None:
     output.success(f"Post-processed {transformed} workflow(s) for --no-task mode (invocations rewritten to slopstopper-cli)")
 
 
+# ── the default branch ───────────────────────────────────────────
+#
+# The shipped workflows name `main`: they run on pushes to it and raise
+# their issues for failures on it. `on.push.branches` takes no expression,
+# so the name cannot be read at run time; the installer writes the repo's
+# own default branch into the copies instead. On a `master` or `develop`
+# repo no push check ever started, no issue was ever raised, and nothing
+# said why.
+
+ASSUMED_BRANCH = "main"
+
+# Every form in which a workflow names the branch.
+# cli/tests/test_install_default_branch.py fails when a workflow gains one
+# that none of these rewrites.
+_BRANCH_FORMS = (
+    re.compile(r"(?P<pre>branches: \[ ?\"?)main(?P<post>\"? ?\])"),
+    re.compile(r"(?P<pre>^ +branches:\n +- )main(?P<post>$)", re.M),
+    re.compile(r"(?P<pre>refs/heads/)main(?P<post>\b)"),
+    re.compile(r"(?P<pre>branch ?(?:==|=) ?')main(?P<post>')"),
+    re.compile(r"(?P<pre>github\.base_ref \|\| ')main(?P<post>')"),
+)
+_SAFE_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+
+
+def default_branch(target: Path) -> str | None:
+    """The repo's default branch as its remote reports it: what a clone
+    recorded, else what GitHub says. None when neither can be asked."""
+    if shutil.which("git") is None:
+        return None
+    head = _run(["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], target)
+    name = head.stdout.strip().removeprefix("origin/") if head.returncode == 0 else ""
+    if name:
+        return name
+    if shutil.which("gh") is None or not _run(["git", "remote"], target).stdout.strip():
+        return None
+    view = _run(["gh", "repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"], target)
+    return view.stdout.strip() or None if view.returncode == 0 else None
+
+
+def rewrite_default_branch(target: Path, branch: str) -> int:
+    """Name `branch` wherever the installed workflows name `main`. Returns
+    how many files changed."""
+    changed = 0
+    for path in sorted((target / suite.WORKFLOWS_DIR).glob("ss-*.yml")):
+        text = rewritten = _read(path)
+        for form in _BRANCH_FORMS:
+            rewritten = form.sub(lambda m: f"{m.group('pre')}{branch}{m.group('post')}", rewritten)
+        if rewritten != text:
+            _write(path, rewritten)
+            changed += 1
+    return changed
+
+
+def apply_default_branch(target: Path) -> None:
+    """Point the workflows at this repo's default branch, or say that they
+    assume `main` when the branch cannot be read and `main` is not here."""
+    branch = default_branch(target)
+    if branch is None:
+        if shutil.which("git") is None:
+            return
+        has_commits = _run(["git", "rev-parse", "--verify", "--quiet", "HEAD"], target).returncode == 0
+        has_main = _run(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{ASSUMED_BRANCH}"], target).returncode == 0
+        if has_commits and not has_main:
+            output.warn(
+                f"Could not read this repo's default branch, and it has no `{ASSUMED_BRANCH}` branch. The workflows "
+                f"run on pushes to `{ASSUMED_BRANCH}` and raise issues for it, so on another default branch they "
+                "never start. Run `git remote set-head origin --auto`, then re-run the installer."
+            )
+        return
+    if branch == ASSUMED_BRANCH:
+        return
+    if not _SAFE_BRANCH.match(branch):
+        output.warn(
+            f"The default branch `{branch}` has characters the installer will not write into a workflow, so the "
+            f"workflows still name `{ASSUMED_BRANCH}` and will not run on pushes to it."
+        )
+        return
+    changed = rewrite_default_branch(target, branch)
+    output.success(f"Default branch is `{branch}`: {changed} workflow(s) now run on it where they named `{ASSUMED_BRANCH}`")
+
+
+def refresh_ruleset(target: Path) -> None:
+    """Keep a ruleset file the repo already has in step with the workflows
+    just written. The ruleset in force on GitHub is not touched: a check
+    this run removed stays required there until the file is applied, and
+    every pull request would wait for it, so say so. A repo without the
+    file gets none."""
+    state = ruleset.refresh_existing(target)
+    path = ruleset.RULESET_PATH.as_posix()
+    if state == "updated":
+        output.warn(f"{path} was rewritten: the checks this suite reports on a pull request changed.")
+        output.info("  The ruleset on GitHub still has the old list. Apply the new one (admin rights):")
+        output.info("    slopstopper ruleset --apply")
+        output.info("  or import the file again under Settings → Rules → Rulesets. Until then a pull")
+        output.info("  request can wait for a check that no longer runs.")
+    elif state.startswith("failed"):
+        output.warn(f"{path} could not be refreshed ({state.split(': ', 1)[-1]})")
+
+
+def installed_without_task(target: Path) -> bool:
+    """Whether the workflows already here call the CLI directly, which is
+    what an earlier `--no-task` install leaves."""
+    return any(
+        re.search(r"^\s*run: slopstopper run ", _read(path), re.M)
+        for path in sorted((target / suite.WORKFLOWS_DIR).glob("ss-*.yml"))
+    )
+
+
 def sweep_disabled(target: Path, disabled: set[str]) -> None:
     """Remove disabled workflows the install loop did not cover: one from an
     older release, or one the adopter added and then listed."""
@@ -462,7 +611,15 @@ def install_package_json(root: Path, target: Path) -> None:
     except ValueError:
         output.warn("package.json: not valid JSON, so slopstopper's devDependencies were not added")
         return
-    existing = manifest.setdefault("devDependencies", {})
+    if not isinstance(manifest, dict):
+        output.warn("package.json: not a JSON object, so slopstopper's devDependencies were not added")
+        return
+    if manifest.get("devDependencies") is None:
+        manifest["devDependencies"] = {}
+    existing = manifest["devDependencies"]
+    if not isinstance(existing, dict):
+        output.warn("package.json: devDependencies is not an object, so slopstopper's were not added")
+        return
     added = [k for k in dev if k not in existing]
     conflicts = [f"{k}: existing={existing[k]} template={v}" for k, v in dev.items() if k in existing and existing[k] != v]
     if added:
@@ -696,18 +853,49 @@ def install_skills(root: Path, target: Path, banner: bool = True) -> list[str]:
 # ── the pre-push hook ────────────────────────────────────────────
 
 
+_HOOK_HEADER = "slopstopper pre-push hook"
+
+
+def _own_git_hooks(target: Path) -> list[str]:
+    """Hooks already live in git's hooks directory (git-lfs installs a
+    pre-push there, for one). Pointing core.hooksPath elsewhere would stop
+    every one of them running."""
+    result = _run(["git", "rev-parse", "--git-path", "hooks"], target)
+    if result.returncode != 0 or not result.stdout.strip():
+        return []
+    hooks_dir = (target / result.stdout.strip()).resolve()
+    if not hooks_dir.is_dir() or hooks_dir == (target / ".githooks").resolve():
+        return []
+    return sorted(
+        f.name for f in hooks_dir.iterdir()
+        if f.is_file() and not f.name.endswith(".sample") and os.access(f, os.X_OK)
+    )
+
+
 def _has_hook_manager(target: Path) -> bool:
     result = _run(["git", "config", "--local", "--get", "core.hooksPath"], target)
     existing = result.stdout.strip()
     if existing and existing != ".githooks":
         return True
-    return any((target / name).exists() for name in (".husky", "lefthook.yml", ".lefthook.yml", "lefthook.yaml", ".pre-commit-config.yaml"))
+    if any((target / name).exists() for name in (".husky", "lefthook.yml", ".lefthook.yml", "lefthook.yaml", ".pre-commit-config.yaml")):
+        return True
+    return not existing and bool(_own_git_hooks(target))
+
+
+def _is_repo_root(target: Path) -> bool:
+    top = _run(["git", "rev-parse", "--show-toplevel"], target).stdout.strip()
+    return bool(top) and Path(top).resolve() == target.resolve()
+
+
+def _hook_is_the_adopters(dst: Path) -> bool:
+    """A pre-push already in .githooks/ that slopstopper did not write."""
+    return dst.is_file() and _HOOK_HEADER not in _read(dst)
 
 
 def install_hook(root: Path, target: Path) -> None:
     """Wire the hygiene gate before every push, unless the repo already
     manages its hooks, in which case the file lands and the wiring is a
-    one-line opt-in."""
+    one-line opt-in. A pre-push hook the adopter wrote is never replaced."""
     src = root / suite.HOOK
     if not src.is_file():
         return
@@ -717,7 +905,18 @@ def install_hook(root: Path, target: Path) -> None:
     if _run(["git", "rev-parse", "--git-dir"], target).returncode != 0:
         output.info("Target is not a git repository, so skipping the pre-push hook.")
         return
+    if not _is_repo_root(target):
+        # core.hooksPath is one repo-wide setting that git resolves at the
+        # repo root, so wiring it from a subdirectory would stop every hook.
+        output.warn("Target is a subdirectory of its git repository, so skipping the pre-push hook.")
+        output.info("  To gate pushes, add 'task ss:hygiene:test' (run from this directory) to the repo's own pre-push hook.")
+        return
     dst = target / suite.HOOK
+    if _hook_is_the_adopters(dst):
+        output.warn(".githooks/pre-push is your own hook, so leaving it as it is.")
+        output.info("  To gate pushes on the hygiene suite, add this line to it:")
+        output.info("    task ss:hygiene:test")
+        return
     _copy(src, dst)
     dst.chmod(dst.stat().st_mode | 0o111)
     if _has_hook_manager(target):
@@ -888,6 +1087,8 @@ def _print_next_steps(opts: Options) -> None:
         _line("    3. task --list")
         _line("    4. slopstopper badges          # generate README status badges (paste into README.md)")
         _line("    5. Open a PR and every check runs automatically.")
+        _line("    6. Optional, once they are green: slopstopper ruleset --apply")
+        _line("       makes them required before a merge (admin rights on the repo).")
     else:
         _line("  Installed in --no-task mode.")
         _line()
@@ -900,6 +1101,8 @@ def _print_next_steps(opts: Options) -> None:
         _line("    2. slopstopper checks list      # see every check shipped")
         _line("    3. slopstopper badges           # generate README status badges (paste into README.md)")
         _line("    4. Open a PR and every check runs automatically.")
+        _line("    5. Optional, once they are green: slopstopper ruleset --apply")
+        _line("       makes them required before a merge (admin rights on the repo).")
     _line()
     _sep()
 
@@ -998,8 +1201,20 @@ def _install_only_skills(root: Path, target: Path) -> int:
     return 1 if failed else 0
 
 
+def warn_if_not_repo_root(target: Path) -> None:
+    """GitHub runs workflows only from the repo root's .github/workflows/."""
+    if shutil.which("git") is None or _run(["git", "rev-parse", "--git-dir"], target).returncode != 0:
+        return
+    if not _is_repo_root(target):
+        output.warn(f"{target} is a subdirectory of its git repository.")
+        output.info("  GitHub only runs workflows from the repository root's .github/workflows/, so the ss-*.yml files written here will not run in CI.")
+        output.info("  Install at the repository root, or move them there and set each job's working-directory.")
+
+
 def _install_steps(root: Path, target: Path, opts: Options) -> None:
     state = State()
+    warn_if_not_repo_root(target)
+    without_task_before = installed_without_task(target)
     install_taskfiles(root, target)
     seed_config(root, target)
     if opts.profile:
@@ -1012,12 +1227,17 @@ def _install_steps(root: Path, target: Path, opts: Options) -> None:
     if state.profile_skipped:
         output.info(f"profile '{state.profile_active}': {state.profile_skipped} workflow(s) not installed for this repo shape ({state.profile_removed} removed from a previous install)")
         output.info("  see 'slopstopper profile show'; list one under workflows.enabled in .slopstopper.yml to keep it")
+    apply_default_branch(target)
     if not opts.use_task:
         rewrite_without_task(target)
+    elif without_task_before:
+        output.warn("The workflows here called slopstopper-cli directly (--no-task); this run wrote them back to `task ss:*`.")
+        output.info("  Re-run with --no-task to keep that.")
     install_package_json(root, target)
     seed_templates(root, target)
     refresh_gitignore_block(root, target)
     sweep_disabled(target, state.disabled)
+    refresh_ruleset(target)
     if opts.skills:
         install_skills(root, target)
     else:

@@ -11,6 +11,7 @@
     <meta name="author" content="SlopStopper">
     <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity: <link rel="canonical"> declares URL identity for SEO; it loads no subresource so SRI is structurally inapplicable -->
     <link rel="canonical" href="https://slopstopper.dev/docs/reliability/e2e.html">
+    <link rel="alternate" type="text/markdown" href="e2e.html.md">
 
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://slopstopper.dev/docs/reliability/e2e.html">
@@ -84,7 +85,7 @@
 <div class="codeblock codeblock--sh" data-copyable><pre><code># Against a running site (any reliability check takes the URL positionally)
 task ss:reliability:e2e -- https://your-site.example.com
 
-# CI mode: retries, HTML report, single worker
+# CI mode: retries, HTML report, a worker per core
 task ss:reliability:e2e -- https://your-site.example.com --ci
 
 # Or via the env var
@@ -99,7 +100,7 @@ e2e:
 <div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
   <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
   <tbody>
-    <tr><td><code>E2E_TEST_URL</code></td><td><em>(falls back to <code>SMOKE_TEST_URL</code> / <code>BASE_URL</code> / <code>localhost:8080</code>)</em></td><td>Base URL to walk</td></tr>
+    <tr><td><code>E2E_TEST_URL</code></td><td><em>(none; required unless the URL is passed as an argument)</em></td><td>Base URL to walk</td></tr>
     <tr><td><code>E2E_PAGES</code></td><td><code>pages.e2e</code>, else <code>/</code></td><td>Comma-separated start paths. In CI the workflow sets it from <code>slopstopper discover e2e</code>, so <code>reliability.coverage.*</code> (sitemap or changed files) applies here as to the other page-walking checks</td></tr>
     <tr><td><code>E2E_MAX_LINKS</code></td><td><code>e2e.max_links</code>, else <code>25</code></td><td>Nav links followed per start path; also caps the <code>&lt;details&gt;</code> toggled</td></tr>
   </tbody>
@@ -161,6 +162,7 @@ test('pricing → checkout', async ({ page }) =&gt; {
   <ul>
     <li><a href="index.html">Reliability Testing</a></li>
     <li><a href="accessibility.html">Accessibility Monitoring</a></li>
+    <li><a href="agent-markdown.html">Markdown for Agents Check</a></li>
     <li><a href="cwv.html">Core Web Vitals</a></li>
     <li><a href="e2e.html" aria-current="page">E2E Journeys</a></li>
     <li><a href="llms-txt.html">llms.txt AI-Discoverability Check</a></li>
@@ -172,7 +174,7 @@ test('pricing → checkout', async ({ page }) =&gt; {
     </main>
     <footer>
         <p>SlopStopper is open source. <a href="https://github.com/hungovercoders/slopstopper" rel="noopener noreferrer">View the repository on GitHub</a>.</p>
-        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics. No cookies, no tracking scripts, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
+        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics and measures page views and load times with its Web Analytics. No cookies, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
     </footer>
     <script src="../../copy.js" defer></script>
 </body>

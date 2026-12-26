@@ -22,6 +22,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = REPO_ROOT / ".github/workflows"
+TASKFILE = REPO_ROOT / "Taskfile.ss.yml"
 ACTIONS_DIR = REPO_ROOT / ".github/actions"
 
 # Not built on the composite actions: they aren't checks and don't need the
@@ -451,3 +452,133 @@ def test_the_doc_updater_labels_its_prs_slopstopper():
     assert labels and "slopstopper" in [l.strip() for l in labels.group(1).split(",")]
     # The lock is what runs; it must have been recompiled from the .md.
     assert '"labels":["documentation","automation","slopstopper"]' in DOC_UPDATER_LOCK.read_text()
+
+
+# ── nothing runs longer, or more often, than it has to ──────────────
+#
+# Three costs that no check's verdict shows: a hung job that runs to
+# GitHub's six-hour limit, five idle seconds in every job that starts the
+# local server, and a second audit of main's build when the deploy is
+# about to be audited anyway.
+
+CHECKED_FOR_TIMEOUTS = [w for w in ALL_WORKFLOWS if w.startswith("ss-") and not w.endswith(".lock.yml")] + ["ci-cli.yml"]
+
+
+def _jobs(text: str) -> dict[str, str]:
+    """Each job's name and text, by the two-space key under `jobs:`."""
+    body = text[text.index("\njobs:\n") + len("\njobs:\n"):]
+    parts = re.split(r"(?m)^  ([A-Za-z0-9_-]+):\n", body)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+@pytest.mark.parametrize("workflow", CHECKED_FOR_TIMEOUTS)
+def test_every_job_has_a_timeout(workflow):
+    for name, job in _jobs(_text(workflow)).items():
+        assert re.search(r"(?m)^    timeout-minutes: \S", job), (
+            f"{workflow}: job `{name}` has no timeout-minutes, so a hang runs for six hours"
+        )
+
+
+@pytest.mark.parametrize("workflow", [w for w in WORKFLOWS if "slopstopper serve" in _text(w) and "run: |" in _text(w)])
+def test_the_local_server_does_not_hold_the_step_open(workflow):
+    """A background process that inherits a step's output keeps the runner
+    waiting five seconds after the step ends (actions/runner's
+    ProcessInvoker), so the server writes to a file the stop step prints."""
+    text = _text(workflow)
+    starts = re.findall(r"(?m)^ +(slopstopper serve[^\n]*&)$", text)
+    if not starts:
+        return
+    assert starts == ['slopstopper serve > "$RUNNER_TEMP/slopstopper-serve.log" 2>&1 &'], (workflow, starts)
+    stop = text[text.index("- name: Stop local server"):]
+    assert 'cat "$RUNNER_TEMP/slopstopper-serve.log"' in stop.split("\n      - name:", 1)[0], workflow
+
+
+def test_the_fixture_finds_the_workflows_that_serve_locally():
+    assert sum('slopstopper serve > "$RUNNER_TEMP/' in _text(w) for w in WORKFLOWS) >= 10
+
+
+PUSH_SKIP = "(github.event_name != 'push' || vars.SLOPSTOPPER_CHECKS_ON_DEPLOY != 'true')"
+
+
+@pytest.mark.parametrize("workflow", sorted(_dispatched_by_cloudflare()))
+def test_a_check_run_after_every_deploy_can_skip_the_push(workflow):
+    """Every workflow a deploy dispatches is one a deploy covers, so each
+    can leave the push to main to it; and the opt-in must not drop the
+    successful-deployment gate it sits beside."""
+    job_if = re.search(r"(?m)^    if: \|\n((?:      [^\n]*\n)+)", _text(workflow))
+    assert job_if, workflow
+    condition = job_if.group(1)
+    assert PUSH_SKIP in condition, workflow
+    assert "github.event.deployment_status.state == 'success'" in condition, workflow
+
+
+def test_only_checks_a_deploy_runs_skip_the_push():
+    """A static check has no deploy to wait for: skipping its push would
+    leave main unchecked."""
+    skipping = {w for w in WORKFLOWS if "SLOPSTOPPER_CHECKS_ON_DEPLOY" in _text(w)}
+    assert skipping == _dispatched_by_cloudflare()
+
+
+# ── the comment's verdict can be read back from the run ───────────
+#
+# A workflow passes `--status` from its check step's outcome, which cannot
+# tell exit 1 (a finding) from exit 2 (could not run). `emit` reads the
+# exit code `slopstopper run` recorded to tell them apart, which only
+# works while the comment names the check the same job ran.
+
+_EMITS_A_COMMENT = re.compile(r"slopstopper emit (\S+) --target pr-comment")
+
+
+def _comment_checks() -> list[tuple[str, str]]:
+    found = []
+    for path in sorted(WORKFLOWS_DIR.glob("ss-*.yml")):
+        for check in sorted(set(_EMITS_A_COMMENT.findall(path.read_text(encoding="utf-8")))):
+            found.append((path.name, check))
+    return found
+
+
+def test_the_fixture_finds_comment_emitting_workflows():
+    assert len(_comment_checks()) > 20
+
+
+@pytest.mark.parametrize(("workflow", "check"), _comment_checks())
+def test_a_workflow_comments_on_the_check_its_own_job_ran(workflow, check):
+    text = (WORKFLOWS_DIR / workflow).read_text(encoding="utf-8")
+    ran_by_task = re.search(rf"task (?:-x )?ss:{re.escape(check)}(?:\s|\"|$)", text, re.M)
+    assert ran_by_task or f"slopstopper run {check}" in text, (
+        f"{workflow} posts a comment for {check} but does not run it, so `emit` has no "
+        "recorded exit code to tell a finding from a check that could not run"
+    )
+    shim = re.search(rf"^  {re.escape(check)}:\n(.*?)(?=^  \S)", TASKFILE.read_text(encoding="utf-8"), re.S | re.M)
+    assert shim and f"slopstopper run {check}" in shim.group(1), (
+        f"`task ss:{check}` does not call `slopstopper run {check}`, which is what records the exit code"
+    )
+
+
+# ── the runner image and the source install ───────────────────────
+
+
+def _check_job_workflows() -> list[str]:
+    return sorted(p.name for p in WORKFLOWS_DIR.glob("ss-*.yml") if not p.name.endswith(".lock.yml"))
+
+
+@pytest.mark.parametrize("workflow", _check_job_workflows())
+def test_no_shipped_workflow_hard_codes_the_runner_image(workflow):
+    """When `ubuntu-latest` moved to a release Playwright did not know,
+    the only way out was to edit files a refresh rewrites. The small
+    `ubuntu-slim` jobs install nothing, so they are left alone."""
+    for line in (WORKFLOWS_DIR / workflow).read_text(encoding="utf-8").splitlines():
+        if line.strip().startswith("runs-on:"):
+            image = line.split("runs-on:", 1)[1].strip()
+            assert image in ("${{ vars.SLOPSTOPPER_RUNNER || 'ubuntu-latest' }}", "ubuntu-slim"), (
+                f"{workflow}: `runs-on: {image}` cannot be overridden without editing the file"
+            )
+
+
+def test_the_source_install_keys_on_slopstoppers_own_package():
+    """An adopter's monorepo with a Python package of its own under cli/
+    had it pip-installed in every job, and a failed install failed every check."""
+    action = (REPO_ROOT / ".github/actions/ss-setup/action.yml").read_text(encoding="utf-8")
+    assert "hashFiles('cli/slopstopper/__init__.py') != ''" in action
+    assert "hashFiles('cli/pyproject.toml')" not in action
+    assert (REPO_ROOT / "cli/slopstopper/__init__.py").is_file()

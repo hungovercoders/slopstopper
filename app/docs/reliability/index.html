@@ -5,17 +5,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Reliability Testing · Reliability | SlopStopper</title>
-    <meta name="description" content="The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; seven more have a page each.">
+    <meta name="description" content="The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; eight more have a page each.">
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FBF5EC">
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1B1612">
     <meta name="author" content="SlopStopper">
     <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity: <link rel="canonical"> declares URL identity for SEO; it loads no subresource so SRI is structurally inapplicable -->
     <link rel="canonical" href="https://slopstopper.dev/docs/reliability/index.html">
+    <link rel="alternate" type="text/markdown" href="index.html.md">
 
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://slopstopper.dev/docs/reliability/index.html">
     <meta property="og:title" content="Reliability Testing · Reliability | SlopStopper">
-    <meta property="og:description" content="The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; seven more have a page each.">
+    <meta property="og:description" content="The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; eight more have a page each.">
     <meta property="og:site_name" content="SlopStopper">
     <meta property="og:image" content="https://slopstopper.dev/og-image.png">
     <meta property="og:image:type" content="image/png">
@@ -25,7 +26,7 @@
 
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Reliability Testing · Reliability | SlopStopper">
-    <meta name="twitter:description" content="The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; seven more have a page each.">
+    <meta name="twitter:description" content="The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; eight more have a page each.">
     <meta name="twitter:image" content="https://slopstopper.dev/og-image.png">
     <meta name="twitter:image:alt" content="SlopStopper: stop the slop. Deterministic feedback for AI-driven development.">
 
@@ -70,7 +71,7 @@
         <nav class="doc-crumbs" aria-label="Breadcrumb"><ol><li><a href="../../docs.html">Docs</a></li><li aria-current="page">Reliability</li></ol></nav>
         <article class="lesson doc">
 <h2 id="overview">Overview</h2>
-<p>The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; seven more have a page each.</p>
+<p>The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; eight more have a page each.</p>
 <h2 id="routes">Routes</h2>
 <div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
   <thead><tr><th>When you are…</th><th>Do this</th></tr></thead>
@@ -80,6 +81,7 @@
     <tr><td>tuning Lighthouse budgets or debugging a Core Web Vitals failure</td><td>Read <a href="cwv.html">CWV.md</a>, Lighthouse CI configuration and the budget files</td></tr>
     <tr><td>fixing a missing or wrong SEO / social-share metatag</td><td>Read <a href="seo.html">SEO.md</a>, what the metatag audit asserts</td></tr>
     <tr><td>adding or fixing the site's <code>llms.txt</code></td><td>Read <a href="llms-txt.html">LLMS_TXT.md</a>, the llmstxt.org shape the check asserts</td></tr>
+    <tr><td>offering pages as markdown to AI agents, or when that check fires</td><td>Read <a href="agent-markdown.html">AGENT_MARKDOWN.md</a>, the three routes and what fails</td></tr>
     <tr><td>changing <code>robots.txt</code>, or when the de-index guard fires</td><td>Read <a href="robots-txt.html">ROBOTS_TXT.md</a>, discoverability rules and the guard</td></tr>
     <tr><td>adding pages, or when the sitemap drift check fires</td><td>Read <a href="sitemap.html">SITEMAP.md</a>, completeness + drift against the served site</td></tr>
   </tbody>
@@ -90,6 +92,7 @@
   <thead><tr><th>Check</th><th>Run it</th><th>Workflow</th><th>What it does</th></tr></thead>
   <tbody>
     <tr><td><code>reliability:accessibility</code></td><td><code>task ss:reliability:accessibility</code></td><td><code>ss-reliability-accessibility-check.yml</code></td><td>Accessibility audit (Playwright + axe-core wrapper).</td></tr>
+    <tr><td><code>reliability:agent-markdown</code></td><td><code>task ss:reliability:agent-markdown</code></td><td><code>ss-reliability-agent-markdown-check.yml</code></td><td>Markdown-for-agents audit (in-CLI implementation).</td></tr>
     <tr><td><code>reliability:api-health</code></td><td><code>task ss:reliability:api-health</code></td><td><code>ss-reliability-api-health-check.yml</code></td><td>API health/readiness endpoint audit (in-CLI implementation).</td></tr>
     <tr><td><code>reliability:api-latency</code></td><td><code>task ss:reliability:api-latency</code></td><td><code>ss-reliability-api-latency-check.yml</code></td><td>API latency + payload budget audit (in-CLI implementation).</td></tr>
     <tr><td><code>reliability:broken-links</code></td><td><code>task ss:reliability:broken-links</code></td><td><code>ss-reliability-broken-links-check.yml</code></td><td>Broken-link checks (Playwright wrapper).</td></tr>
@@ -103,7 +106,7 @@
   </tbody>
 </table></div>
 <h2 id="configuration-env-vars">Configuration (env vars)</h2>
-<p>Every reliability check takes its base URL as a positional argument (<code>task ss:reliability:&lt;check&gt; -- https://host/</code>; a sub-path such as <code>https://user.github.io/proj/</code> is kept, and every page path is resolved under it) or from <code>&lt;CHECK&gt;_TEST_URL</code>; the browser checks fall back to <code>SMOKE_TEST_URL</code>, then <code>BASE_URL</code>, then <code>http://localhost:8080</code>. Each check's own variables (pages, thresholds, paths) are in its section below or its doc: <a href="accessibility.html">ACCESSIBILITY.md</a>, <a href="e2e.html">E2E.md</a>, <a href="cwv.html">CWV.md</a>, <a href="seo.html">SEO.md</a>, <a href="llms-txt.html">LLMS_TXT.md</a>, <a href="robots-txt.html">ROBOTS_TXT.md</a>, <a href="sitemap.html">SITEMAP.md</a>. <code>.slopstopper.yml</code> (<code>pages.*</code>, <code>api.*</code>, <code>reliability.*</code>) is the committed form of the same settings.</p>
+<p>Every reliability check takes its base URL as a positional argument (<code>task ss:reliability:&lt;check&gt; -- https://host/</code>; a sub-path such as <code>https://user.github.io/proj/</code> is kept, and every page path is resolved under it) or from <code>&lt;CHECK&gt;_TEST_URL</code>. Accessibility and broken-links also read <code>SMOKE_TEST_URL</code> when their own variable is unset. With no URL from any of these a check exits 2 and names the variable it wants; none falls back to a local address. Each check's own variables (pages, thresholds, paths) are in its section below or its doc: <a href="accessibility.html">ACCESSIBILITY.md</a>, <a href="e2e.html">E2E.md</a>, <a href="cwv.html">CWV.md</a>, <a href="seo.html">SEO.md</a>, <a href="llms-txt.html">LLMS_TXT.md</a>, <a href="robots-txt.html">ROBOTS_TXT.md</a>, <a href="sitemap.html">SITEMAP.md</a>. <code>.slopstopper.yml</code> (<code>pages.*</code>, <code>api.*</code>, <code>reliability.*</code>) is the committed form of the same settings.</p>
 <h2 id="api-health-check">API Health Check</h2>
 <p>The API-shaped analogue of the smoke test. Smoke drives a browser over HTML pages; this probes the one endpoint an API is expected to expose for exactly this purpose, and asserts the contract around it.</p>
 <p><strong>Why not just point smoke at <code>/health</code>:</strong> smoke asserts DOM-shaped things that a JSON endpoint will never satisfy, such as a <code>&lt;title&gt;</code>, a linked stylesheet and a shareable og-image. A health endpoint also has assertions of its own. <code>{"status": "degraded"}</code> returned with HTTP 200 is a <strong>pass</strong> to any reachability probe and a <strong>failure</strong> here, which is the whole reason a health endpoint returns a body at all.</p>
@@ -115,6 +118,7 @@
     <tr><td>Status code matches</td><td>yes</td><td><code>api.health.expect_status</code> (default 200)</td></tr>
     <tr><td>JSON content-type (<code>application/json</code>, <code>+json</code> suffixes)</td><td>yes</td><td><code>api.health.require_json</code></td></tr>
     <tr><td>Body parses as JSON and is non-empty</td><td>yes</td><td><code>api.health.require_json</code></td></tr>
+    <tr><td>An empty body</td><td>only with <code>require_json</code>, or with fields declared</td><td>a <code>204</code>/<code>205</code> answer has no body and passes; <code>require_json: false</code> asserts nothing about the body</td></tr>
     <tr><td>Declared fields present (dot-paths, e.g. <code>deps.db</code>)</td><td>yes</td><td><code>api.health.require_fields</code></td></tr>
     <tr><td>Declared fields match an expected value</td><td>yes</td><td><code>api.health.expect_fields</code></td></tr>
     <tr><td>Response time</td><td>only with a budget set</td><td><code>api.health.max_response_ms</code></td></tr>
@@ -139,7 +143,7 @@ task ss:reliability:api-health -- https://api.example.com
 
 # Override config from the command line
 task ss:reliability:api-health -- https://api.example.com \
-  --path /readyz --expect-status 204 --require-field status --max-response-ms 500
+  --path /readyz --expect-status 204 --max-response-ms 500
 
 # Or set the env var
 API_HEALTH_TEST_URL=https://api.example.com task ss:reliability:api-health</code></pre></div>
@@ -173,7 +177,7 @@ api:
     median_ms:           # unset → timings reported, never enforced
     slowest_ms:
     max_bytes:</code></pre></div>
-<p>Warmup requests are thrown away rather than averaged in: the first hit pays for DNS, TLS and whatever cold start the platform imposes, none of which is the steady-state latency a budget is about.</p>
+<p>Warmup requests are thrown away rather than averaged in: the first hit pays for DNS, the TCP and TLS handshake and whatever cold start the platform imposes, none of which is the steady-state latency a budget is about. The measured samples reuse the connection the warmup opened, so they time the request alone. Two cases still open a connection per sample, and their timings include the handshake: a run behind a proxy (<code>HTTPS_PROXY</code>), and an endpoint that answers with a redirect.</p>
 <p><strong>Derive budgets from numbers you have observed, not from numbers that sound right.</strong> A guessed budget on a shared runner is noise, and a check people learn to ignore is worse than no check. Run it with no budgets for a week, read the reports, then set one.</p>
 <h3 id="running-locally-1">Running locally</h3>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>task ss:reliability:api-latency -- https://api.example.com
@@ -191,7 +195,7 @@ API_LATENCY_TEST_URL=https://api.example.com \
 <p>One caveat specific to this check: <strong>timings from a preview environment are not timings from production.</strong> A cold-started preview deploy is slower and noisier. Either set budgets loose enough for it, or leave them unset on PRs and rely on the scheduled production run.</p>
 <p>Ships under <code>api</code>, and under <code>ui</code> once the repo shows an API (see <a href="../architecture/profiles.html">profiles</a>). Inert until configured.</p>
 <h2 id="broken-link-checks">Broken Link Checks</h2>
-<p>The broken-link check can run against any site you provide via <code>BROKEN_LINKS_TEST_URL</code>. It visits each path in <code>BROKEN_LINKS_PAGES</code>, collects all anchor links, keeps only same-origin HTTP(S) links, then asserts each destination returns a non-4xx/5xx status. External links are intentionally skipped to reduce noise from third-party outages, rate limits, or bot protections outside your control.</p>
+<p>The broken-link check can run against any site you provide via <code>BROKEN_LINKS_TEST_URL</code>. It visits each path in <code>BROKEN_LINKS_PAGES</code>, collects all anchor links, keeps only same-origin HTTP(S) links, then asserts each destination returns a non-4xx/5xx status. Each page is its own test, so pages are scanned in parallel (see <a href="#pages-checked-at-once">Pages checked at once</a>) and a failure names the page: <code>/missing.html returned 404 (linked from /about)</code>. A page's links are requested eight at a time with 15 seconds each, and the test's time limit grows with the number of links, so a page with hundreds of them is not cut off at Playwright's default 30 seconds. A link that does not answer in time is reported as broken. External links are intentionally skipped to reduce noise from third-party outages, rate limits, or bot protections outside your control.</p>
 <h3 id="running-broken-link-checks-locally">Running broken-link checks locally</h3>
 <div class="codeblock codeblock--sh" data-copyable><pre><code># Pass URL directly
 task ss:reliability:broken-links -- https://your-site.example.com
@@ -218,14 +222,14 @@ task ss:reliability:broken-links -- --ci</code></pre></div>
 <div class="codeblock codeblock--sh" data-copyable><pre><code># Pass URL as a positional argument (works for any reliability check)
 task ss:reliability:smoke -- https://your-site.example.com
 
-# Add --ci for retries + HTML report + single worker
+# Add --ci for retries + HTML report + a worker per core
 task ss:reliability:smoke -- https://your-site.example.com --ci
 
 # Or set the env var (handy when chaining `BROKEN_LINKS_PAGES=… SMOKE_TEST_URL=…`)
 SMOKE_TEST_URL=https://your-site.example.com task ss:reliability:smoke</code></pre></div>
 <p><code>task ss:reliability:smoke</code> shells through to <code>slopstopper run reliability:smoke</code>, which launches the bundled Playwright spec via the config baked into the <code>slopstopper-cli</code> wheel. The config is <a href="https://github.com/hungovercoders/slopstopper/blob/main/cli/slopstopper/data/playwright.config.js" rel="noopener noreferrer"><code>cli/slopstopper/data/playwright.config.js</code></a> and the spec is <a href="https://github.com/hungovercoders/slopstopper/blob/main/cli/slopstopper/data/tests/smoke.spec.ts" rel="noopener noreferrer"><code>cli/slopstopper/data/tests/smoke.spec.ts</code></a>. Adopters don't vendor those files; the CLI owns them. To customise, run <code>slopstopper templates eject playwright.config.js</code> to drop an editable copy into <code>.ss/</code>; the CLI picks <code>.ss/&lt;filename&gt;</code> up automatically. Each run copies the resolved config and spec (your override if there is one, else the bundled file) into <code>.ss/.run/</code> so Playwright can reach your <code>node_modules</code>; that directory ignores itself and is rewritten on every run, so don't edit it.</p>
 <h3 id="running-in-ci-2">Running in CI</h3>
-<p>The canonical shape is the ready-to-run workflow the installer copies to <a href="https://github.com/hungovercoders/slopstopper/blob/main/.github/workflows/ss-reliability-smoke-tests.yml" rel="noopener noreferrer"><code>.github/workflows/ss-reliability-smoke-tests.yml</code></a>. It runs on PRs, pushes to <code>main</code>, a six-hourly schedule, <code>deployment_status</code> events, and <code>workflow_dispatch</code> (which is how <code>ss-cloudflare-deployed.yml</code> runs it after a Workers Builds deploy); on failure it opens (or updates) a tracking issue, and on recovery it closes it. The job calls:</p>
+<p>The canonical shape is the ready-to-run workflow the installer copies to <a href="https://github.com/hungovercoders/slopstopper/blob/main/.github/workflows/ss-reliability-smoke-tests.yml" rel="noopener noreferrer"><code>.github/workflows/ss-reliability-smoke-tests.yml</code></a>. It runs on PRs, pushes to <code>main</code> (skipped where <a href="../architecture/index.html#what-the-outer-loop-leaves-out">the deploy's run covers them</a>), a six-hourly schedule, <code>deployment_status</code> events, and <code>workflow_dispatch</code> (which is how <code>ss-cloudflare-deployed.yml</code> runs it after a Workers Builds deploy); on failure it opens (or updates) a tracking issue, and on recovery it closes it. The job calls:</p>
 <div class="codeblock codeblock--yaml" tabindex="0"><pre><code>- name: Run smoke tests
   run: task ss:reliability:smoke -- ${{ steps.url.outputs.url }} --ci</code></pre></div>
 <p>That is the same Task command you ran locally, with the positional URL resolved from the trigger context.</p>
@@ -234,14 +238,29 @@ SMOKE_TEST_URL=https://your-site.example.com task ss:reliability:smoke</code></p
   <li><strong>Homepage Availability</strong> - Ensures the main page loads with 200 status</li>
   <li><strong>Secondary Pages</strong> - Verifies all critical pages are accessible</li>
   <li><strong>Navigation</strong> - Tests basic user navigation flows</li>
-  <li><strong>Static Assets</strong> - Confirms CSS and JS files load correctly</li>
+  <li><strong>Static Assets</strong> - Fails when one of the page's own stylesheets, scripts, images, fonts or media files answers 4xx/5xx or does not load. Assets on another origin are not judged</li>
   <li><strong>Performance</strong> - Validates pages load within acceptable timeframes (&lt; 5s)</li>
-  <li><strong>Error Detection</strong> - Checks for JavaScript console errors</li>
+  <li><strong>Error Detection</strong> - Fails on an uncaught exception, and on a <code>console.error</code> from the site's own pages and scripts (<code>smoke.console_errors: false</code> allows those; a third-party script's are never counted)</li>
 </ol>
 <h3 id="test-configuration">Test configuration</h3>
 <p>The portable spec is configured via <a href="https://github.com/hungovercoders/slopstopper/blob/main/cli/slopstopper/data/playwright.config.js" rel="noopener noreferrer"><code>cli/slopstopper/data/playwright.config.js</code></a>, which is bundled in the <code>slopstopper-cli</code> wheel. <code>testDir: './tests'</code> resolves to <code>.ss/.run/tests/</code>, where each run stages the spec, so SlopStopper's specs never collide with your own <code>tests/</code> directory. An ejected config is staged there too, so any relative path in it resolves from <code>.ss/.run/</code>. To customise, eject an editable copy into your repo's <code>.ss/</code> directory:</p>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>slopstopper templates eject playwright.config.js</code></pre></div>
 <p>The CLI's template resolver prefers <code>.ss/&lt;filename&gt;</code> over the bundled version, so edits to the ejected copy take effect immediately.</p>
+<h3 id="pages-checked-at-once">Pages checked at once</h3>
+<p>Smoke, e2e, accessibility and broken-links open several pages in parallel: one per core in CI (<code>--ci</code>), where the check is all the runner is doing, and Playwright's default of half the cores on your machine. <code>reliability.workers</code> in <code>.slopstopper.yml</code> sets it, as a count or a share of the cores:</p>
+<div class="codeblock codeblock--yaml" tabindex="0"><pre><code>reliability:
+  workers: 1        # or 2, or 50%</code></pre></div>
+<p><code>PLAYWRIGHT_WORKERS</code> in the environment wins over the key. Set <code>1</code> when parallel requests trip a rate limit or a WAF on the audited site. An ejected config under <code>.ss/</code> overrides the bundled one, so a copy ejected by an earlier release still says <code>workers: 1</code> in CI: delete it, then eject again and re-apply your edits if you still need them.</p>
+<h3 id="how-the-local-server-routes">How the local server routes</h3>
+<p>On a pull request these checks audit your build on <code>slopstopper serve</code>, so it has to route like the host you deploy to. <code>serve.html_handling</code> in <code>.slopstopper.yml</code> (or <code>SERVE_HTML_HANDLING</code>) picks how:</p>
+<div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
+  <thead><tr><th>Value</th><th><code>/about</code></th><th><code>/docs</code></th><th><code>/docs/</code></th><th>For</th></tr></thead>
+  <tbody>
+    <tr><td><code>auto</code> (default)</td><td>serves the HTML file of that name</td><td>301 to <code>/docs/</code></td><td>serves that directory's index page</td><td>Cloudflare Pages, Netlify, GitHub Pages and most static hosts</td></tr>
+    <tr><td><code>none</code></td><td>404</td><td>404</td><td>404</td><td>a host with no HTML handling: only the file the URL names is served, and <code>/</code> is <code>/index.html</code></td></tr>
+  </tbody>
+</table></div>
+<p>The redirect matters for links: served at <code>/docs</code>, a page's <code>href="guide.html"</code> would resolve to <code>/guide.html</code>, a broken link that does not exist on the host.</p>
 <h3 id="adding-pages-to-the-smoke-check">Adding pages to the smoke check</h3>
 <p>The portable smoke spec at <a href="https://github.com/hungovercoders/slopstopper/blob/main/cli/slopstopper/data/tests/smoke.spec.ts" rel="noopener noreferrer"><code>cli/slopstopper/data/tests/smoke.spec.ts</code></a> iterates over <code>SMOKE_PAGES</code>. Adding coverage is an env var, not a code change:</p>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>SMOKE_TEST_URL=https://your-site.example.com \
@@ -260,6 +279,7 @@ SMOKE_TEST_URL=https://your-site.example.com task ss:reliability:smoke</code></p
   <ul>
     <li><a href="index.html" aria-current="page">Reliability Testing</a></li>
     <li><a href="accessibility.html">Accessibility Monitoring</a></li>
+    <li><a href="agent-markdown.html">Markdown for Agents Check</a></li>
     <li><a href="cwv.html">Core Web Vitals</a></li>
     <li><a href="e2e.html">E2E Journeys</a></li>
     <li><a href="llms-txt.html">llms.txt AI-Discoverability Check</a></li>
@@ -271,7 +291,7 @@ SMOKE_TEST_URL=https://your-site.example.com task ss:reliability:smoke</code></p
     </main>
     <footer>
         <p>SlopStopper is open source. <a href="https://github.com/hungovercoders/slopstopper" rel="noopener noreferrer">View the repository on GitHub</a>.</p>
-        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics. No cookies, no tracking scripts, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
+        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics and measures page views and load times with its Web Analytics. No cookies, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
     </footer>
     <script src="../../copy.js" defer></script>
 </body>

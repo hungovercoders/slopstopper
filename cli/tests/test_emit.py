@@ -69,6 +69,23 @@ def test_pr_number_from_event_handles_malformed_json(monkeypatch, tmp_path):
 # ── PR comment ───────────────────────────────────────────────────
 
 
+def test_list_pr_comments_finds_report_on_later_page(monkeypatch):
+    first = [{"id": 1, "user": {"type": "User"}, "body": "question"}]
+    second = [{"id": 2, "user": {"type": "Bot"}, "body": "Test Report"}]
+
+    def gh(*args, capture):
+        assert capture
+        assert "repos/owner/repo/issues/42/comments" in args
+        pages = [first, second] if "--paginate" in args else [first]
+        data = pages if "--slurp" in args else first
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data))
+
+    monkeypatch.setattr(emit, "_gh", gh)
+    comments = emit._list_pr_comments("owner/repo", 42)
+    assert comments == first + second
+    assert emit._find_existing_pr_comment(comments, "Test Report") == 2
+
+
 def test_find_existing_pr_comment_matches_bot_discriminator():
     comments = [
         {"id": 1, "user": {"type": "User"}, "body": "📚 Test Report (human-typed)"},
@@ -86,7 +103,7 @@ def test_find_existing_pr_comment_returns_none_when_no_match():
 def test_emit_pr_comment_fails_when_gh_missing(monkeypatch, isolated_cwd, capsys):
     monkeypatch.setattr(emit, "_gh_available", lambda: False)
     rc = emit.emit_pr_comment(Path("report.md"), "discrim")
-    assert rc == 1
+    assert rc == 2  # could not run, not a verdict
     assert "gh CLI is not available" in capsys.readouterr().err
 
 
@@ -100,7 +117,7 @@ def test_emit_pr_comment_fails_when_report_missing(monkeypatch, isolated_cwd, ca
     monkeypatch.setattr(emit, "_repo_slug", lambda: "owner/repo")
     monkeypatch.setattr(emit, "_pr_number_from_event", lambda: 42)
     rc = emit.emit_pr_comment(Path("nonexistent.md"), "discrim", check_name="hygiene:docs-size")
-    assert rc == 1
+    assert rc == 2  # could not run, not a verdict
     assert "Report not found" in capsys.readouterr().err
 
 
@@ -110,7 +127,7 @@ def test_emit_pr_comment_fails_when_no_pr_number(monkeypatch, isolated_cwd, caps
     monkeypatch.setattr(emit, "_repo_slug", lambda: "owner/repo")
     monkeypatch.setattr(emit, "_pr_number_from_event", lambda: None)
     rc = emit.emit_pr_comment(Path("report.md"), "discrim")
-    assert rc == 1
+    assert rc == 2  # could not run, not a verdict
     assert "No PR detected" in capsys.readouterr().err
 
 
@@ -191,6 +208,56 @@ def test_find_existing_issue_returns_none_on_gh_failure(monkeypatch):
     assert emit._find_existing_issue(["test-label"]) is None
 
 
+def _issues(monkeypatch, labelled, everything=None):
+    """Answer `gh issue list`: `labelled` when it filters by label, else `everything`."""
+    def fake_gh(*args, capture=False):
+        rows = labelled if "--label" in args else (everything if everything is not None else labelled)
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(rows), stderr="")
+    monkeypatch.setattr(emit, "_gh", fake_gh)
+
+
+def test_a_check_leaves_alone_an_issue_that_carries_another_checks_marker(monkeypatch):
+    """Two checks can share labels. A passing one must not close the other's
+    issue, nor a failing one overwrite it."""
+    theirs = {"number": 41, "body": "CVEs\n<!-- slopstopper:check=security:vulnerability:all -->"}
+    _issues(monkeypatch, [theirs])
+    assert emit._find_existing_issue(["slopstopper", "security"], "security:licences") is None
+    assert emit._find_existing_issue(["slopstopper", "security"], "security:vulnerability:all") == 41
+
+
+def test_the_checks_own_marker_wins_over_an_earlier_labelled_issue(monkeypatch):
+    theirs = {"number": 41, "body": "<!-- slopstopper:check=security:vulnerability:all -->"}
+    mine = {"number": 52, "body": "<!-- slopstopper:check=security:licences -->"}
+    _issues(monkeypatch, [theirs, mine])
+    assert emit._find_existing_issue(["slopstopper", "security"], "security:licences") == 52
+
+
+def test_an_issue_from_before_markers_is_still_found_by_its_labels(monkeypatch):
+    _issues(monkeypatch, [{"number": 9, "body": "an old report, no marker"}])
+    assert emit._find_existing_issue(["slopstopper", "sast"], "security:sast") == 9
+
+
+def test_an_issue_created_without_labels_is_found_by_its_marker(monkeypatch):
+    mine = {"number": 12, "body": "<!-- slopstopper:check=security:sast -->"}
+    _issues(monkeypatch, [], everything=[{"number": 3, "body": "unrelated"}, mine])
+    assert emit._find_existing_issue(["slopstopper", "sast"], "security:sast") == 12
+
+
+def test_no_two_checks_share_a_set_of_issue_labels():
+    """The marker keeps two checks apart even if they do; distinct labels
+    keep the issues apart for a person filtering by label."""
+    import sys
+    from slopstopper import checks
+    seen: dict[tuple, str] = {}
+    for name, run in checks.REGISTRY.items():
+        labels = (getattr(sys.modules[run.__module__], "META", None) or {}).get("issue_labels")
+        if not labels:
+            continue
+        key = tuple(sorted(labels))
+        assert key not in seen, f"{name} and {seen[key]} both use the labels {labels}"
+        seen[key] = name
+
+
 def test_emit_issue_creates_new(monkeypatch, isolated_cwd, capsys):
     Path("report.md").write_text("body")
     monkeypatch.setattr(emit, "_gh_available", lambda: True)
@@ -250,7 +317,7 @@ def test_emit_issue_updates_existing_and_comments(monkeypatch, isolated_cwd, cap
 def test_emit_issue_fails_when_gh_missing(monkeypatch, isolated_cwd, capsys):
     monkeypatch.setattr(emit, "_gh_available", lambda: False)
     rc = emit.emit_issue(Path("nope.md"), "T", ["L"], "F")
-    assert rc == 1
+    assert rc == 2  # could not run, not a verdict
     assert "gh CLI is not available" in capsys.readouterr().err
 
 
@@ -405,7 +472,7 @@ def test_close_issue_noops_when_no_match(monkeypatch, capsys):
 def test_close_issue_fails_when_gh_missing(monkeypatch, capsys):
     monkeypatch.setattr(emit, "_gh_available", lambda: False)
     rc = emit._close_issue(["test-label"], "✅ now passing")
-    assert rc == 1
+    assert rc == 2  # could not run, not a verdict
     assert "gh CLI is not available" in capsys.readouterr().err
 
 
@@ -746,7 +813,66 @@ def test_summary_exits_zero_when_the_event_has_no_pr(monkeypatch, tmp_path, caps
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
     monkeypatch.setattr(emit, "_gh_available", lambda: True)
+    monkeypatch.setattr(emit, "_gh", _gh_api({}))
     assert emit.emit_pr_summary() == 0
+    assert "No pull request" in capsys.readouterr().err
+
+
+def _gh_api(responses: dict[str, list[dict]], asked: list[str] | None = None):
+    """A `gh api <endpoint>` stand-in answering from `responses`."""
+
+    def fake(*args, capture=False):
+        endpoint = args[1]
+        if asked is not None:
+            asked.append(endpoint)
+        if endpoint not in responses:
+            return subprocess.CompletedProcess(args, 1, "", "HTTP 404")
+        return subprocess.CompletedProcess(args, 0, json.dumps(responses[endpoint]), "")
+
+    return fake
+
+
+def _run_event(monkeypatch, tmp_path, run: dict) -> None:
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"workflow_run": {"head_sha": "abc", "pull_requests": [], **run}}))
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setattr(emit, "_gh_available", lambda: True)
+
+
+def test_summary_finds_the_pr_of_a_dispatched_run_from_its_head_commit(monkeypatch, tmp_path):
+    """The preview checks are dispatched on the PR's branch, and their
+    completion carried no PR, so the summary never re-rendered after them."""
+    _run_event(monkeypatch, tmp_path, {"event": "workflow_dispatch", "head_branch": "feat-x"})
+    pulls = [
+        {"number": 30, "state": "closed", "head": {"sha": "abc"}},
+        {"number": 31, "state": "open", "head": {"sha": "abc"}},
+    ]
+    monkeypatch.setattr(emit, "_gh", _gh_api({"repos/owner/repo/commits/abc/pulls": pulls}))
+    assert emit._summary_pr_context() == ("owner/repo", 31, "abc")
+
+
+def test_summary_finds_a_fork_pr_by_its_owner_and_branch(monkeypatch, tmp_path):
+    """GitHub leaves `pull_requests` empty for a fork, whose head commit
+    is not one of this repo's, so a fork PR never got a summary."""
+    _run_event(monkeypatch, tmp_path, {
+        "event": "pull_request", "head_branch": "fix/typo",
+        "head_repository": {"owner": {"login": "someone"}},
+    })
+    asked: list[str] = []
+    by_branch = "repos/owner/repo/pulls?state=open&head=someone%3Afix%2Ftypo"
+    monkeypatch.setattr(emit, "_gh", _gh_api(
+        {by_branch: [{"number": 44, "state": "open", "head": {"sha": "abc"}}]}, asked))
+    assert emit._summary_pr_context() == ("owner/repo", 44, "abc")
+    assert asked == ["repos/owner/repo/commits/abc/pulls", by_branch]
+
+
+def test_summary_ignores_a_pr_whose_head_has_moved_on(monkeypatch, tmp_path, capsys):
+    """A run on an older commit must not be written up as the PR's status."""
+    _run_event(monkeypatch, tmp_path, {"event": "workflow_dispatch", "head_branch": "feat-x"})
+    pulls = [{"number": 31, "state": "open", "head": {"sha": "newer"}}]
+    monkeypatch.setattr(emit, "_gh", _gh_api({"repos/owner/repo/commits/abc/pulls": pulls}))
+    assert emit._summary_pr_context() is None
     assert "No pull request" in capsys.readouterr().err
 
 
@@ -912,3 +1038,62 @@ def test_an_unlabelled_issue_is_still_found_updated_and_closed(monkeypatch, isol
     assert list(repo.issues) == [1] and "second failure" in repo.issues[1]["body"]
     assert emit._close_issue(["smoke"], "fixed", check_name="reliability:smoke") == 0
     assert repo.issues[1]["state"] == "closed"
+
+
+# ── lookup across pages, body size, metadata, default status ─────
+
+
+def test_a_target_the_check_has_no_metadata_for_is_exit_two_not_a_traceback(capsys):
+    meta = {"report_path": ".ss/reports/seo/seo-report.md", "comment_discriminator": "🔎 SEO"}
+    assert emit.emit("issue", meta, check_name="reliability:seo") == 2
+    err = capsys.readouterr().err
+    assert "reliability:seo does not support --target issue" in err
+    assert "issue_title" in err
+
+
+@pytest.mark.parametrize("code,status", [(0, "pass"), (1, "fail"), (2, "error"), (None, "fail")])
+def test_the_status_defaults_to_what_the_last_run_exited_with(monkeypatch, code, status):
+    """Without --status the comment used to say "failed" for a passing check."""
+    monkeypatch.setattr(emit, "last_exit", lambda name: code)
+    assert emit.status_from_last_exit("hygiene:docs-size") == status
+    seen: dict = {}
+    monkeypatch.setattr(emit, "emit_pr_comment", lambda *a, **k: seen.update(k) or 0)
+    meta = {"report_path": "r.md", "comment_discriminator": "📚"}
+    emit.emit("pr-comment", meta, check_name="hygiene:docs-size")
+    assert seen["status"] == status
+    emit.emit("pr-comment", meta, check_name="hygiene:docs-size", status="warn")
+    assert seen["status"] == "warn"
+
+
+@pytest.mark.parametrize(
+    ("passed", "recorded", "reported"),
+    [
+        # What 22 workflows pass for any non-zero exit of their check step.
+        ("fail", 2, "error"),
+        ("fail", 1, "fail"),
+        # No record (the step never reached the check): over-report.
+        ("fail", None, "fail"),
+        ("pass", 0, "pass"),
+        ("error", 2, "error"),
+        ("warn", 2, "warn"),
+    ],
+)
+def test_a_check_that_could_not_run_is_not_reported_as_a_failed_check(monkeypatch, passed, recorded, reported):
+    """A workflow knows only that its check step failed. `--status fail`
+    for an exit 2 posted "failed" on the PR when nothing was measured."""
+    monkeypatch.setattr(emit, "last_exit", lambda name: recorded)
+    seen: dict = {}
+    monkeypatch.setattr(emit, "emit_pr_comment", lambda *a, **k: seen.update(k) or 0)
+    meta = {"report_path": "r.md", "comment_discriminator": "🔍"}
+    emit.emit("pr-comment", meta, check_name="security:sast", status=passed)
+    assert seen["status"] == reported
+
+
+def test_every_registered_check_declares_the_keys_for_a_pr_comment():
+    import sys
+    from slopstopper import checks
+    for name, run in checks.REGISTRY.items():
+        meta = getattr(sys.modules[run.__module__], "META", None)
+        if meta:
+            missing = [k for k in emit._REQUIRED_META["pr-comment"] if k not in meta]
+            assert not missing, f"{name} META lacks {missing}"

@@ -2,19 +2,20 @@
 
 ## Overview
 
-The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; seven more have a page each.
+The checks that prove the deployed site or API works for a visitor, each run against any reachable URL. Smoke, broken links, API health and API latency are covered below; eight more have a page each.
 
 ## Routes
 
-| When you are…                                                        | Do this                                                                          |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| fixing an axe-core finding or tuning the WCAG audit                   | Read [ACCESSIBILITY.md](ACCESSIBILITY.md), the audit, its thresholds and report   |
-| fixing a broken user journey, or adding journeys specific to your site | Read [E2E.md](E2E.md), the nav, anchor, disclosure and back-button walk            |
-| tuning Lighthouse budgets or debugging a Core Web Vitals failure       | Read [CWV.md](CWV.md), Lighthouse CI configuration and the budget files           |
-| fixing a missing or wrong SEO / social-share metatag                   | Read [SEO.md](SEO.md), what the metatag audit asserts                             |
-| adding or fixing the site's `llms.txt`                                 | Read [LLMS_TXT.md](LLMS_TXT.md), the llmstxt.org shape the check asserts          |
-| changing `robots.txt`, or when the de-index guard fires                | Read [ROBOTS_TXT.md](ROBOTS_TXT.md), discoverability rules and the guard          |
-| adding pages, or when the sitemap drift check fires                    | Read [SITEMAP.md](SITEMAP.md), completeness + drift against the served site       |
+| When you are… | Do this |
+| --- | --- |
+| fixing an axe-core finding or tuning the WCAG audit | Read [ACCESSIBILITY.md](ACCESSIBILITY.md), the audit, its thresholds and report |
+| fixing a broken user journey, or adding journeys specific to your site | Read [E2E.md](E2E.md), the nav, anchor, disclosure and back-button walk |
+| tuning Lighthouse budgets or debugging a Core Web Vitals failure | Read [CWV.md](CWV.md), Lighthouse CI configuration and the budget files |
+| fixing a missing or wrong SEO / social-share metatag | Read [SEO.md](SEO.md), what the metatag audit asserts |
+| adding or fixing the site's `llms.txt` | Read [LLMS_TXT.md](LLMS_TXT.md), the llmstxt.org shape the check asserts |
+| offering pages as markdown to AI agents, or when that check fires | Read [AGENT_MARKDOWN.md](AGENT_MARKDOWN.md), the three routes and what fails |
+| changing `robots.txt`, or when the de-index guard fires | Read [ROBOTS_TXT.md](ROBOTS_TXT.md), discoverability rules and the guard |
+| adding pages, or when the sitemap drift check fires | Read [SITEMAP.md](SITEMAP.md), completeness + drift against the served site |
 
 
 ## Checks
@@ -25,6 +26,7 @@ Every reliability check, generated from the CLI's registry by `task contributing
 | Check | Run it | Workflow | What it does |
 | ----- | ------ | -------- | ------------ |
 | `reliability:accessibility` | `task ss:reliability:accessibility` | `ss-reliability-accessibility-check.yml` | Accessibility audit (Playwright + axe-core wrapper). |
+| `reliability:agent-markdown` | `task ss:reliability:agent-markdown` | `ss-reliability-agent-markdown-check.yml` | Markdown-for-agents audit (in-CLI implementation). |
 | `reliability:api-health` | `task ss:reliability:api-health` | `ss-reliability-api-health-check.yml` | API health/readiness endpoint audit (in-CLI implementation). |
 | `reliability:api-latency` | `task ss:reliability:api-latency` | `ss-reliability-api-latency-check.yml` | API latency + payload budget audit (in-CLI implementation). |
 | `reliability:broken-links` | `task ss:reliability:broken-links` | `ss-reliability-broken-links-check.yml` | Broken-link checks (Playwright wrapper). |
@@ -39,7 +41,7 @@ Every reliability check, generated from the CLI's registry by `task contributing
 
 ## Configuration (env vars)
 
-Every reliability check takes its base URL as a positional argument (`task ss:reliability:<check> -- https://host/`; a sub-path such as `https://user.github.io/proj/` is kept, and every page path is resolved under it) or from `<CHECK>_TEST_URL`; the browser checks fall back to `SMOKE_TEST_URL`, then `BASE_URL`, then `http://localhost:8080`. Each check's own variables (pages, thresholds, paths) are in its section below or its doc: [ACCESSIBILITY.md](ACCESSIBILITY.md), [E2E.md](E2E.md), [CWV.md](CWV.md), [SEO.md](SEO.md), [LLMS_TXT.md](LLMS_TXT.md), [ROBOTS_TXT.md](ROBOTS_TXT.md), [SITEMAP.md](SITEMAP.md). `.slopstopper.yml` (`pages.*`, `api.*`, `reliability.*`) is the committed form of the same settings.
+Every reliability check takes its base URL as a positional argument (`task ss:reliability:<check> -- https://host/`; a sub-path such as `https://user.github.io/proj/` is kept, and every page path is resolved under it) or from `<CHECK>_TEST_URL`. Accessibility and broken-links also read `SMOKE_TEST_URL` when their own variable is unset. With no URL from any of these a check exits 2 and names the variable it wants; none falls back to a local address. Each check's own variables (pages, thresholds, paths) are in its section below or its doc: [ACCESSIBILITY.md](ACCESSIBILITY.md), [E2E.md](E2E.md), [CWV.md](CWV.md), [SEO.md](SEO.md), [LLMS_TXT.md](LLMS_TXT.md), [ROBOTS_TXT.md](ROBOTS_TXT.md), [SITEMAP.md](SITEMAP.md). `.slopstopper.yml` (`pages.*`, `api.*`, `reliability.*`) is the committed form of the same settings.
 
 ## API Health Check
 
@@ -55,6 +57,7 @@ The API-shaped analogue of the smoke test. Smoke drives a browser over HTML page
 | Status code matches | yes | `api.health.expect_status` (default 200) |
 | JSON content-type (`application/json`, `+json` suffixes) | yes | `api.health.require_json` |
 | Body parses as JSON and is non-empty | yes | `api.health.require_json` |
+| An empty body | only with `require_json`, or with fields declared | a `204`/`205` answer has no body and passes; `require_json: false` asserts nothing about the body |
 | Declared fields present (dot-paths, e.g. `deps.db`) | yes | `api.health.require_fields` |
 | Declared fields match an expected value | yes | `api.health.expect_fields` |
 | Response time | only with a budget set | `api.health.max_response_ms` |
@@ -85,7 +88,7 @@ task ss:reliability:api-health -- https://api.example.com
 
 # Override config from the command line
 task ss:reliability:api-health -- https://api.example.com \
-  --path /readyz --expect-status 204 --require-field status --max-response-ms 500
+  --path /readyz --expect-status 204 --max-response-ms 500
 
 # Or set the env var
 API_HEALTH_TEST_URL=https://api.example.com task ss:reliability:api-health
@@ -132,7 +135,7 @@ api:
     max_bytes:
 ```
 
-Warmup requests are thrown away rather than averaged in: the first hit pays for DNS, TLS and whatever cold start the platform imposes, none of which is the steady-state latency a budget is about.
+Warmup requests are thrown away rather than averaged in: the first hit pays for DNS, the TCP and TLS handshake and whatever cold start the platform imposes, none of which is the steady-state latency a budget is about. The measured samples reuse the connection the warmup opened, so they time the request alone. Two cases still open a connection per sample, and their timings include the handshake: a run behind a proxy (`HTTPS_PROXY`), and an endpoint that answers with a redirect.
 
 **Derive budgets from numbers you have observed, not from numbers that sound right.** A guessed budget on a shared runner is noise, and a check people learn to ignore is worse than no check. Run it with no budgets for a week, read the reports, then set one.
 
@@ -164,6 +167,8 @@ Ships under `api`, and under `ui` once the repo shows an API (see [profiles](../
 
 The broken-link check can run against any site you provide via `BROKEN_LINKS_TEST_URL`.
 It visits each path in `BROKEN_LINKS_PAGES`, collects all anchor links, keeps only same-origin HTTP(S) links, then asserts each destination returns a non-4xx/5xx status.
+Each page is its own test, so pages are scanned in parallel (see [Pages checked at once](#pages-checked-at-once)) and a failure names the page: `/missing.html returned 404 (linked from /about)`.
+A page's links are requested eight at a time with 15 seconds each, and the test's time limit grows with the number of links, so a page with hundreds of them is not cut off at Playwright's default 30 seconds. A link that does not answer in time is reported as broken.
 External links are intentionally skipped to reduce noise from third-party outages,
 rate limits, or bot protections outside your control.
 
@@ -205,7 +210,7 @@ Smoke tests are lightweight, critical-path tests that verify a deployed site is 
 # Pass URL as a positional argument (works for any reliability check)
 task ss:reliability:smoke -- https://your-site.example.com
 
-# Add --ci for retries + HTML report + single worker
+# Add --ci for retries + HTML report + a worker per core
 task ss:reliability:smoke -- https://your-site.example.com --ci
 
 # Or set the env var (handy when chaining `BROKEN_LINKS_PAGES=… SMOKE_TEST_URL=…`)
@@ -216,7 +221,7 @@ SMOKE_TEST_URL=https://your-site.example.com task ss:reliability:smoke
 
 ### Running in CI
 
-The canonical shape is the ready-to-run workflow the installer copies to [`.github/workflows/ss-reliability-smoke-tests.yml`](../../.github/workflows/ss-reliability-smoke-tests.yml). It runs on PRs, pushes to `main`, a six-hourly schedule, `deployment_status` events, and `workflow_dispatch` (which is how `ss-cloudflare-deployed.yml` runs it after a Workers Builds deploy); on failure it opens (or updates) a tracking issue, and on recovery it closes it. The job calls:
+The canonical shape is the ready-to-run workflow the installer copies to [`.github/workflows/ss-reliability-smoke-tests.yml`](../../.github/workflows/ss-reliability-smoke-tests.yml). It runs on PRs, pushes to `main` (skipped where [the deploy's run covers them](../architecture/README.md#what-the-outer-loop-leaves-out)), a six-hourly schedule, `deployment_status` events, and `workflow_dispatch` (which is how `ss-cloudflare-deployed.yml` runs it after a Workers Builds deploy); on failure it opens (or updates) a tracking issue, and on recovery it closes it. The job calls:
 
 ```yaml
 - name: Run smoke tests
@@ -230,9 +235,9 @@ That is the same Task command you ran locally, with the positional URL resolved 
 1. **Homepage Availability** - Ensures the main page loads with 200 status
 2. **Secondary Pages** - Verifies all critical pages are accessible
 3. **Navigation** - Tests basic user navigation flows
-4. **Static Assets** - Confirms CSS and JS files load correctly
+4. **Static Assets** - Fails when one of the page's own stylesheets, scripts, images, fonts or media files answers 4xx/5xx or does not load. Assets on another origin are not judged
 5. **Performance** - Validates pages load within acceptable timeframes (< 5s)
-6. **Error Detection** - Checks for JavaScript console errors
+6. **Error Detection** - Fails on an uncaught exception, and on a `console.error` from the site's own pages and scripts (`smoke.console_errors: false` allows those; a third-party script's are never counted)
 
 ### Test configuration
 
@@ -243,6 +248,28 @@ slopstopper templates eject playwright.config.js
 ```
 
 The CLI's template resolver prefers `.ss/<filename>` over the bundled version, so edits to the ejected copy take effect immediately.
+
+### Pages checked at once
+
+Smoke, e2e, accessibility and broken-links open several pages in parallel: one per core in CI (`--ci`), where the check is all the runner is doing, and Playwright's default of half the cores on your machine. `reliability.workers` in `.slopstopper.yml` sets it, as a count or a share of the cores:
+
+```yaml
+reliability:
+  workers: 1        # or 2, or 50%
+```
+
+`PLAYWRIGHT_WORKERS` in the environment wins over the key. Set `1` when parallel requests trip a rate limit or a WAF on the audited site. An ejected config under `.ss/` overrides the bundled one, so a copy ejected by an earlier release still says `workers: 1` in CI: delete it, then eject again and re-apply your edits if you still need them.
+
+### How the local server routes
+
+On a pull request these checks audit your build on `slopstopper serve`, so it has to route like the host you deploy to. `serve.html_handling` in `.slopstopper.yml` (or `SERVE_HTML_HANDLING`) picks how:
+
+| Value | `/about` | `/docs` | `/docs/` | For |
+|---|---|---|---|---|
+| `auto` (default) | serves the HTML file of that name | 301 to `/docs/` | serves that directory's index page | Cloudflare Pages, Netlify, GitHub Pages and most static hosts |
+| `none` | 404 | 404 | 404 | a host with no HTML handling: only the file the URL names is served, and `/` is `/index.html` |
+
+The redirect matters for links: served at `/docs`, a page's `href="guide.html"` would resolve to `/guide.html`, a broken link that does not exist on the host.
 
 ### Adding pages to the smoke check
 

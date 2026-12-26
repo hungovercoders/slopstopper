@@ -92,7 +92,7 @@ def _fetch(url: str) -> tuple[int, str, str, float]:
     """
     started = time.monotonic()
     try:
-        with _http.open_url(url, USER_AGENT, label=_LABEL) as resp:
+        with _http.open_url(url, USER_AGENT, label=_LABEL) as resp, _http.transport_errors():
             body = resp.read().decode("utf-8", errors="replace")
             elapsed = (time.monotonic() - started) * 1000
             return resp.status, resp.headers.get("Content-Type", ""), body, elapsed
@@ -144,16 +144,35 @@ def _check_fields(
             issues.append(f"field `{dotted}` is `{actual}`, expected `{expected}`")
 
 
+# Statuses that carry no body by definition.
+NO_BODY_STATUSES = (204, 205)
+
+
+def _check_empty_body(status: int, opts: dict, issues: list[str]) -> None:
+    """An empty body is a failure only where one was asked for. `204 No
+    Content` is a common readiness answer, and with `require_json: false`
+    nothing is asserted about the body at all."""
+    wants_fields = opts["require_fields"] or opts["expect_fields"]
+    if status in NO_BODY_STATUSES:
+        if wants_fields:
+            issues.append(
+                f"a {status} response has no body, so api.health.require_fields / expect_fields cannot be met"
+            )
+    elif opts["require_json"]:
+        issues.append("response body is empty")
+
+
 def _check_body(
     body: str,
     content_type: str,
     opts: dict,
     issues: list[str],
     notes: list[str],
+    status: int = DEFAULT_EXPECT_STATUS,
 ) -> object:
     """Validate the response body. Returns the parsed body, or None."""
     if not body.strip():
-        issues.append("response body is empty")
+        _check_empty_body(status, opts, issues)
         return None
 
     if not opts["require_json"]:
@@ -209,7 +228,7 @@ def _audit(url: str, opts: dict) -> dict:
     if status != opts["expect_status"]:
         issues.append(f"returned HTTP {status}, expected {opts['expect_status']}")
 
-    _check_body(body, content_type, opts, issues, notes)
+    _check_body(body, content_type, opts, issues, notes, status)
 
     budget = opts["max_response_ms"]
     timing = f"{elapsed_ms:.0f}ms"
@@ -358,7 +377,7 @@ def _resolve_options(parsed: argparse.Namespace) -> dict:
         or config.get_int("api.health.expect_status", DEFAULT_EXPECT_STATUS),
         "require_json": not parsed.allow_non_json
         and config.get_bool("api.health.require_json", True),
-        "require_fields": list(parsed.require_field or config.get("api.health.require_fields", []) or []),
+        "require_fields": list(parsed.require_field or config.get_list("api.health.require_fields")),
         "expect_fields": config.get("api.health.expect_fields", {}) or {},
         "max_response_ms": parsed.max_response_ms or config.get_int("api.health.max_response_ms", None),
     }

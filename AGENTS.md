@@ -42,7 +42,7 @@ change that affects adopters usually touches both layers and the docs.
 | ---------------------------------------- | ---------------------------------------------------------- |
 | `task --list`                            | every runnable task                                        |
 | `task ss:hygiene:test`                   | the static hygiene suite (what the pre-push hook runs)     |
-| `task ss:security:scan`                  | SAST, secrets, dependency scan                             |
+| `task ss:security:scan`                  | SAST, secrets, dependency CVEs, licences (`-- <url>` adds DAST) |
 | `task ss:reliability:<check> -- <url>`   | a browser check against a running site                     |
 | `task contributing:test`                 | the pytest suite for `slopstopper-cli` (`-- -k <expr>` filters) |
 | `task contributing:run` / `:test:site`   | serve `app/` on :8080 / Playwright smoke + a11y against it |

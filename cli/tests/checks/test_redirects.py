@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from slopstopper.checks import (
+    agent_markdown,
     api_headers,
     api_health,
     api_latency,
@@ -23,6 +24,7 @@ from slopstopper.checks import (
 
 # (module, extra .slopstopper.yml, argv after the URL)
 CASES = {
+    "agent-markdown": (agent_markdown, "", []),
     "api-health": (api_health, "api:\n  health:\n    path: /health\n", []),
     "api-headers": (api_headers, "api:\n  headers:\n    paths: [/v1/items]\n", []),
     "api-latency": (api_latency, "api:\n  latency:\n    paths: [/v1/items]\n", []),

@@ -3,9 +3,16 @@ spec files: .ss/ override → package-data fallback)."""
 
 from __future__ import annotations
 
+import json
+import os
+import re
+import subprocess
 from pathlib import Path
 
+import pytest
+
 from slopstopper import templates
+from tests.helpers import needs
 
 
 # ── package-data presence ────────────────────────────────────────
@@ -18,6 +25,31 @@ def test_package_data_dir_exists():
 
 def test_bundled_playwright_config_exists():
     assert (templates.PACKAGE_DATA_DIR / templates.PLAYWRIGHT_CONFIG_NAME).exists()
+
+
+def _bundled_workers(env: dict[str, str]) -> object:
+    """What the bundled config resolves `workers` to, run for real under node.
+    Only the expression is run: the config itself imports @playwright/test,
+    which exists in an adopter's node_modules and not here."""
+    text = (templates.PACKAGE_DATA_DIR / templates.PLAYWRIGHT_CONFIG_NAME).read_text()
+    expression = re.search(r"const requestedWorkers = .*?;\nconst workers = .*?;\n", text, re.S)
+    assert expression, "the workers expression moved; update this test with it"
+    assert re.search(r"^  workers,$", text, re.M), "the config no longer passes `workers` to Playwright"
+    script = expression.group(0) + "console.log(JSON.stringify(workers === undefined ? null : workers));"
+    clean = {k: v for k, v in os.environ.items() if k not in ("CI", "PLAYWRIGHT_WORKERS")}
+    out = subprocess.run(["node", "-e", script], env={**clean, **env}, capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+@needs("node")
+@pytest.mark.parametrize("env, expected", [
+    ({}, None),                                         # a developer's machine: Playwright's default
+    ({"CI": "true"}, "100%"),                           # a runner doing nothing else: every core
+    ({"CI": "true", "PLAYWRIGHT_WORKERS": "1"}, 1),     # reliability.workers / the env var wins
+    ({"PLAYWRIGHT_WORKERS": "50%"}, "50%"),
+])
+def test_the_bundled_config_checks_pages_in_parallel_in_ci_unless_told_otherwise(env, expected):
+    assert _bundled_workers(env) == expected
 
 
 def test_bundled_lighthouserc_exists():

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from slopstopper import templates
 from slopstopper.checks import _tools, cwv
 
@@ -265,11 +267,15 @@ def test_write_report_writes_markdown_from_lhr_json(monkeypatch, isolated_cwd):
     assert "88/100" in md
 
 
-def test_write_report_picks_latest_lhr(monkeypatch, isolated_cwd):
+@pytest.mark.parametrize("names", [("lhr-1.json", "lhr-2.json"), ("lhr-2.json", "lhr-1.json")])
+def test_write_report_shows_the_best_of_the_runs(monkeypatch, isolated_cwd, names):
+    """lhci asserts on the best run. The table used to show the last file
+    by name, which could show a miss on a check that passed."""
     lhci = Path(".lighthouseci")
     lhci.mkdir()
-    (lhci / "lhr-1.json").write_text(json.dumps({"categories": {"performance": {"score": 0.5}}}))
-    (lhci / "lhr-2.json").write_text(json.dumps(_sample_lhr()))  # score 0.88
+    worse, better = names
+    (lhci / worse).write_text(json.dumps({"categories": {"performance": {"score": 0.5}}}))
+    (lhci / better).write_text(json.dumps(_sample_lhr()))  # score 0.88
 
     cwv._write_report("https://example.com", "", lhci_exit=0)
     assert "88/100" in Path(cwv.REPORT_MD).read_text()
@@ -420,3 +426,81 @@ def test_the_dev_config_skips_is_crawlable_and_the_prod_config_keeps_it():
     assert dev["ci"]["collect"]["settings"]["skipAudits"] == ["is-crawlable"]
     assert "skipAudits" not in prod["ci"]["collect"].get("settings", {})
     assert prod["ci"]["assert"]["assertions"]["categories:seo"] == dev["ci"]["assert"]["assertions"]["categories:seo"]
+
+
+# ── the report says what failed, against the limits that were enforced ──
+
+
+def _lhci_run(isolated_cwd, failures=None) -> None:
+    lhci = Path(".lighthouseci")
+    lhci.mkdir()
+    (lhci / "lhr-1.json").write_text(json.dumps(_sample_lhr()))
+    if failures is not None:
+        (lhci / "assertion-results.json").write_text(json.dumps(failures))
+
+
+def test_a_failure_outside_the_table_is_named(monkeypatch, isolated_cwd):
+    """`categories:seo` at 0.62 failed the run under four ✅ rows, and the
+    report named no failing assertion."""
+    _lhci_run(isolated_cwd, [
+        {"auditId": "categories", "auditProperty": "seo", "name": "minScore", "operator": ">=",
+         "expected": 0.9, "actual": 0.62, "passed": False, "level": "error"},
+    ])
+    cwv._write_report("https://example.com", "", lhci_exit=1)
+    md = Path(cwv.REPORT_MD).read_text()
+    assert "FAILED" in md
+    assert "| `categories.seo` minScore | >= 0.9 | 0.62 |" in md
+
+
+def test_a_warning_is_listed_as_one(monkeypatch, isolated_cwd):
+    _lhci_run(isolated_cwd, [
+        {"auditId": "first-contentful-paint", "name": "maxNumericValue", "operator": "<=",
+         "expected": 3000, "actual": 3400, "passed": False, "level": "warn"},
+    ])
+    cwv._write_report("https://example.com", "", lhci_exit=0)
+    md = Path(cwv.REPORT_MD).read_text()
+    assert "PASSED" in md
+    assert "`first-contentful-paint` maxNumericValue (warning, does not fail the check)" in md
+
+
+def test_a_clean_run_has_no_assertions_section(monkeypatch, isolated_cwd):
+    _lhci_run(isolated_cwd, [])
+    cwv._write_report("https://example.com", "", lhci_exit=0)
+    assert "What the assertions found" not in Path(cwv.REPORT_MD).read_text()
+
+
+def test_the_table_uses_the_limits_of_the_config_the_run_used(monkeypatch, isolated_cwd):
+    """An ejected config with a 2.5 s LCP budget was reported against the
+    bundled 4 s, so a failing 3 s read ✅."""
+    _lhci_run(isolated_cwd)
+    config = Path("lighthouserc.json")
+    config.write_text(json.dumps({"ci": {"assert": {"assertions": {
+        "categories:performance": ["error", {"minScore": 0.95}],
+        "largest-contentful-paint": ["error", {"maxNumericValue": 1000}],
+        "total-blocking-time": "off",
+    }}}}))
+    cwv._write_report("https://example.com", "", lhci_exit=1, config_path=config)
+    md = Path(cwv.REPORT_MD).read_text()
+    assert "| Performance score | ≥ 95 | ❌ 88/100 |" in md
+    assert "| LCP | ≤ 1 s | ❌" in md
+    assert "| TBT | not asserted | " in md and "| TBT | not asserted | ✅" not in md
+    assert "| CLS | not asserted | " in md
+
+
+def test_the_bundled_config_gives_the_bundled_limits(isolated_cwd):
+    table = cwv._thresholds(templates.lighthouserc(prod=False))
+    assert {k: (v[1], v[2]) for k, v in table.items()} == {k: (v[1], v[2]) for k, v in cwv.THRESHOLDS.items()}
+
+
+def test_a_config_that_is_not_json_leaves_the_bundled_limits(isolated_cwd):
+    Path("lighthouserc.js").write_text("module.exports = {}")
+    assert cwv._thresholds(Path("lighthouserc.js")) is cwv.THRESHOLDS
+    assert cwv._thresholds(Path("missing.json")) is cwv.THRESHOLDS
+
+
+def test_a_run_that_never_audited_is_reported_as_did_not_run(monkeypatch, isolated_cwd):
+    """A stale result from an earlier run must not be dressed up as this one's."""
+    _lhci_run(isolated_cwd)
+    cwv._write_report("https://example.com", "", lhci_exit=2)
+    md = Path(cwv.REPORT_MD).read_text()
+    assert "DID NOT RUN" in md and "FAILED" not in md and "88/100" not in md

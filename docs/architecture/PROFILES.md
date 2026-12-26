@@ -35,7 +35,7 @@ don't quietly no-op: they build, serve and audit nothing, and go red.
 | Profile | Shape | Drops |
 | ------- | ----- | ----- |
 | `ui` (default) | Serves HTML to a browser | Nothing while the repo has an API. With no API found, the four API checks are left out until one appears |
-| `api` | JSON/gRPC endpoints, no pages | The nine browser checks. Keeps the API checks, CSP exceptions (APIs still set response headers) and DAST, via ZAP's OpenAPI mode |
+| `api` | JSON/gRPC endpoints, no pages | The ten browser checks. Keeps the API checks, CSP exceptions (APIs still set response headers) and DAST, via ZAP's OpenAPI mode |
 | `library` | Library, CLI or package; nothing deployed | Everything that needs a URL |
 
 **DAST scans an API through ZAP's OpenAPI mode.** The default scan is ZAP's

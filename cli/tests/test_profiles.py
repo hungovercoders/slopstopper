@@ -138,6 +138,15 @@ def test_disabled_keeps_any_name_that_already_has_an_extension(write_config):
     assert not any(name.endswith(".yaml.yml") for name in profiles.effective_disabled())
 
 
+def test_a_disabled_entry_that_is_a_path_is_ignored_with_a_warning(write_config, capsys):
+    write_config("workflows:\n  disabled: [../../NOTES.md, sub/ss-x.yml, ss-y]\n")
+    disabled = profiles.effective_disabled()
+    assert "ss-y.yml" in disabled
+    assert not any("NOTES" in name or "/" in name for name in disabled)
+    err = capsys.readouterr().err
+    assert "'../../NOTES.md'" in err and "'sub/ss-x.yml'" in err
+
+
 def test_explicit_disable_wins_over_explicit_enable(write_config):
     write_config(
         "workflows:\n"
@@ -424,3 +433,19 @@ def test_profile_disabled_json(write_config, capsys):
     assert cli.main(["profile", "disabled", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["disabled"] == sorted(profiles.effective_disabled())
+
+
+def test_a_single_disabled_workflow_written_as_a_scalar_is_honoured(write_config):
+    write_config("workflows:\n  disabled: ss-security-dast-check.yml\n")
+    assert "ss-security-dast-check.yml" in profiles.effective_disabled()
+
+
+def test_an_unknown_profile_is_warned_about_wherever_it_is_resolved(write_config, capsys):
+    """Only `profile show` used to say so; install, doctor and checks list
+    fell back to the default in silence."""
+    write_config("profile: libary\n")
+    profiles._WARNED_UNKNOWN.clear()
+    assert profiles.active_name() == profiles.default_name()
+    assert profiles.active_name() == profiles.default_name()
+    err = capsys.readouterr().err
+    assert err.count("unknown profile 'libary'") == 1

@@ -45,6 +45,7 @@ reliability:
       - 'cli/slopstopper/checks/cwv.py'
       - 'cli/slopstopper/checks/seo.py'
       - 'cli/slopstopper/checks/llms_txt.py'
+      - 'cli/slopstopper/checks/agent_markdown.py'
       - 'cli/slopstopper/checks/robots_txt.py'
       - 'cli/slopstopper/checks/sitemap.py'
       - 'cli/slopstopper/checks/api_health.py'

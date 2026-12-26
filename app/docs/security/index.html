@@ -11,6 +11,7 @@
     <meta name="author" content="SlopStopper">
     <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity: <link rel="canonical"> declares URL identity for SEO; it loads no subresource so SRI is structurally inapplicable -->
     <link rel="canonical" href="https://slopstopper.dev/docs/security/index.html">
+    <link rel="alternate" type="text/markdown" href="index.html.md">
 
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://slopstopper.dev/docs/security/index.html">
@@ -112,7 +113,7 @@
     <tr><td><code>hygiene:csp-exceptions</code></td><td>stdlib Python</td><td>drift between <code>worker/headers.json</code> and the exceptions doc</td></tr>
   </tbody>
 </table></div>
-<p>Every check follows the same shape: run it locally with the <code>task</code> target named after it (<code>task ss:security:sast</code>, <code>task ss:hygiene:csp-exceptions</code>), read the report its page names under <code>.ss/reports/</code>, get a PR comment on pull requests and a GitHub issue when a blocking finding lands on <code>main</code>. Disable one by listing its workflow under <code>workflows.disabled</code> in <code>.slopstopper.yml</code> (or by choosing a <a href="../architecture/profiles.html">profile</a> that drops it). <code>task ss:security:scan</code> runs SAST, secrets, the dependency scan and the licence inventory in sequence.</p>
+<p>Every check follows the same shape: run it locally with the <code>task</code> target named after it (<code>task ss:security:sast</code>, <code>task ss:hygiene:csp-exceptions</code>), read the report its page names under <code>.ss/reports/</code>, get a PR comment on pull requests and a GitHub issue when a blocking finding lands on <code>main</code>. Disable one by listing its workflow under <code>workflows.disabled</code> in <code>.slopstopper.yml</code> (or by choosing a <a href="../architecture/profiles.html">profile</a> that drops it). <code>task ss:security:scan</code> runs SAST, secrets, the dependency scan and the licence inventory in sequence; <code>task ss:security:scan -- &lt;url&gt;</code> adds DAST and the API header check against that URL.</p>
 <h2 id="static-application-security-testing-sast">Static Application Security Testing (SAST)</h2>
 <p>Semgrep pattern-matches <strong>your own source code</strong> for dangerous calls, injection risks and hardcoded secrets. ERROR blocks; WARNING and INFO are reported; <code>security.sast.fail_on</code> moves that line. Narrow, documented <code>nosemgrep</code> suppressions beat disabling a rule.</p>
 <h2 id="dynamic-application-security-testing-dast">Dynamic Application Security Testing (DAST)</h2>
@@ -124,7 +125,7 @@
 <h2 id="secrets-detection">Secrets Detection</h2>
 <p>Gitleaks scans all files <strong>and full git history</strong> for credentials, tokens and private keys. Always blocking; the check never writes the credential to disk. Allowlist known false positives in the file SECRETS.md describes.</p>
 <h2 id="csp-exceptions">CSP Exceptions</h2>
-<p>The site ships a strict <code>default-src 'self'; script-src 'self'</code> Content Security Policy on every path. When a third-party widget is genuinely required on a single page (e.g. Giscus on <code>/feedback.html</code>), we admit it via a <strong>scoped, documented, SRI-pinned per-path exception</strong> rather than weakening the site-wide CSP. The <a href="https://github.com/hungovercoders/slopstopper/blob/main/Taskfile.ss.yml" rel="noopener noreferrer"><code>ss:hygiene:csp-exceptions</code></a> check enforces drift between <code>worker/headers.json</code> and the exceptions doc routed above. <strong>For adopters:</strong> this is the pattern to reuse the moment your site needs GTM, Sentry, Intercom or any analytics tag.</p>
+<p>The site ships a strict <code>default-src 'self'</code> Content Security Policy on every path; the one third-party origin in it is the host's analytics beacon, which Cloudflare injects into every page and is documented as the site-wide baseline. When a third-party widget is genuinely required on a single page (e.g. Giscus on <code>/feedback.html</code>), we admit it via a <strong>scoped, documented, SRI-pinned per-path exception</strong> rather than weakening the site-wide CSP. The <a href="https://github.com/hungovercoders/slopstopper/blob/main/Taskfile.ss.yml" rel="noopener noreferrer"><code>ss:hygiene:csp-exceptions</code></a> check enforces drift between <code>worker/headers.json</code> and the exceptions doc routed above. <strong>For adopters:</strong> this is the pattern to reuse the moment your site needs GTM, Sentry, Intercom or any analytics tag.</p>
 <h2 id="api-headers-cors">API Headers &amp; CORS</h2>
 <p>On a JSON API, CORS rather than CSP decides who may read a response. <code>security:api-headers</code> audits that policy, plus HSTS and <code>nosniff</code>, and splits findings into hard failures and advisory notes.</p>
         </article>
@@ -145,7 +146,7 @@
     </main>
     <footer>
         <p>SlopStopper is open source. <a href="https://github.com/hungovercoders/slopstopper" rel="noopener noreferrer">View the repository on GitHub</a>.</p>
-        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics. No cookies, no tracking scripts, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
+        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics and measures page views and load times with its Web Analytics. No cookies, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
     </footer>
     <script src="../../copy.js" defer></script>
 </body>

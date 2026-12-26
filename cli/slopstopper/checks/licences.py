@@ -23,9 +23,18 @@ No tool is installed for it:
     and passes. Optional extras and Poetry dependency groups do not ship,
     so they count only when `include_dev` is on.
 
-A licence the metadata does not state, or states in a form that is not
-an SPDX expression, is listed as unknown and never fails the run, the
-same rule the dependency-review action applies. A package named in the
+A licence the metadata does not state, or states as free text that is
+not an SPDX expression, is listed as unknown and never fails the run, the
+same rule the dependency-review action applies. Any id on the SPDX
+License List (`data/spdx-licence-ids.txt`, deprecated ids included) is a
+stated licence: under an allowlist it is denied unless it is allowed. A
+bare GNU family name (`GPL`, `LGPL`, `AGPL`, `GFDL`) states no version;
+under an allowlist that allows no licence of that family it is denied.
+Several PyPI licence classifiers on one package are read as alternatives.
+
+On the Python side only the declared dependencies and what they require
+are judged, not everything installed in the interpreter: pip, a test
+runner or a linter in the same environment does not ship. A package named in the
 policy's `allow-dependencies-licenses` (as a purl, `pkg:npm/<name>` or
 `pkg:pypi/<name>`) is exempt whatever its licence.
 
@@ -71,7 +80,7 @@ META = {
     "report_path": str(REPORT_MD),
     "comment_discriminator": "Licence Inventory",
     "issue_title": "⚖️ Dependency licence outside the allowlist on main",
-    "issue_labels": ["dependencies", "security"],
+    "issue_labels": ["licences", "security"],
     "issue_followup": "🔔 A dependency licence outside the allowlist detected again in commit",
     "issue_close_comment": "✅ Every dependency licence is on the allowlist again on `main`. Closing automatically.",
 }
@@ -88,21 +97,68 @@ CLASSIFIER_SPDX = {
     "License :: OSI Approved :: ISC License (ISCL)": "ISC",
     "License :: OSI Approved :: Python Software Foundation License": "PSF-2.0",
     "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)": "MPL-2.0",
+    "License :: OSI Approved :: Mozilla Public License 1.0 (MPL)": "MPL-1.0",
+    "License :: OSI Approved :: Mozilla Public License 1.1 (MPL 1.1)": "MPL-1.1",
+    "License :: OSI Approved :: GNU General Public License (GPL)": "GPL",
     "License :: OSI Approved :: GNU General Public License v2 (GPLv2)": "GPL-2.0-only",
+    "License :: OSI Approved :: GNU General Public License v2 or later (GPLv2+)": "GPL-2.0-or-later",
     "License :: OSI Approved :: GNU General Public License v3 (GPLv3)": "GPL-3.0-only",
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)": "GPL-3.0-or-later",
+    "License :: OSI Approved :: GNU Library or Lesser General Public License (LGPL)": "LGPL",
+    "License :: OSI Approved :: GNU Lesser General Public License v2 (LGPLv2)": "LGPL-2.0-only",
     "License :: OSI Approved :: GNU Lesser General Public License v2 or later (LGPLv2+)": "LGPL-2.1-or-later",
     "License :: OSI Approved :: GNU Lesser General Public License v3 (LGPLv3)": "LGPL-3.0-only",
+    "License :: OSI Approved :: GNU Lesser General Public License v3 or later (LGPLv3+)": "LGPL-3.0-or-later",
     "License :: OSI Approved :: GNU Affero General Public License v3": "AGPL-3.0-only",
+    "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)": "AGPL-3.0-or-later",
+    "License :: OSI Approved :: GNU Free Documentation License (FDL)": "GFDL",
+    "License :: OSI Approved :: Eclipse Public License 1.0 (EPL-1.0)": "EPL-1.0",
+    "License :: OSI Approved :: Eclipse Public License 2.0 (EPL-2.0)": "EPL-2.0",
+    "License :: OSI Approved :: European Union Public Licence 1.0 (EUPL 1.0)": "EUPL-1.0",
+    "License :: OSI Approved :: European Union Public Licence 1.1 (EUPL 1.1)": "EUPL-1.1",
+    "License :: OSI Approved :: European Union Public Licence 1.2 (EUPL 1.2)": "EUPL-1.2",
+    "License :: OSI Approved :: Common Development and Distribution License 1.0 (CDDL-1.0)": "CDDL-1.0",
+    "License :: OSI Approved :: Open Software License 3.0 (OSL-3.0)": "OSL-3.0",
+    "License :: OSI Approved :: CEA CNRS Inria Logiciel Libre License, version 2.1 (CeCILL-2.1)": "CECILL-2.1",
+    "License :: CeCILL-B Free Software License Agreement (CECILL-B)": "CECILL-B",
+    "License :: CeCILL-C Free Software License Agreement (CECILL-C)": "CECILL-C",
+    "License :: OSI Approved :: Boost Software License 1.0 (BSL-1.0)": "BSL-1.0",
+    "License :: OSI Approved :: Blue Oak Model License (BlueOak-1.0.0)": "BlueOak-1.0.0",
+    "License :: OSI Approved :: MIT No Attribution License (MIT-0)": "MIT-0",
+    "License :: OSI Approved :: Zero-Clause BSD (0BSD)": "0BSD",
+    "License :: OSI Approved :: Universal Permissive License (UPL)": "UPL-1.0",
+    "License :: OSI Approved :: Historical Permission Notice and Disclaimer (HPND)": "HPND",
+    "License :: OSI Approved :: SIL Open Font License 1.1 (OFL-1.1)": "OFL-1.1",
+    "License :: OSI Approved :: PostgreSQL License": "PostgreSQL",
+    "License :: OSI Approved :: University of Illinois/NCSA Open Source License": "NCSA",
     "License :: OSI Approved :: The Unlicense (Unlicense)": "Unlicense",
     "License :: OSI Approved :: zlib/libpng License": "Zlib",
+    "License :: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication": "CC0-1.0",
     "License :: Public Domain": "CC0-1.0",
 }
 _SPDX_ID_RE = re.compile(r"^[A-Za-z0-9.+-]+$")
 
-# SPDX ids the check recognises as licences. One outside this set and
+SPDX_IDS_PATH = Path(__file__).resolve().parent.parent / "data" / "spdx-licence-ids.txt"
+# GNU licence families named without a version. Not SPDX ids, but not a
+# metadata gap either: every licence in the family is copyleft.
+GNU_FAMILIES = ("agpl", "lgpl", "gpl", "gfdl")
+
+
+def _load_spdx_ids() -> set[str]:
+    """Every id on the SPDX License List, deprecated ones included,
+    lowercased. A broken install without the data file knows the few ids
+    below, which is the set the check carried before it vendored the list."""
+    try:
+        lines = SPDX_IDS_PATH.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return set()
+    return {line.strip().lower() for line in lines if line.strip() and not line.startswith("#")}
+
+
+# SPDX ids the check recognises as licences. A string outside this set and
 # outside the policy is unknown, not denied: "BSD" or "Dual License" is a
 # metadata gap, not a GPL.
-KNOWN_SPDX = {x.lower() for x in (
+KNOWN_SPDX = _load_spdx_ids() | {x.lower() for x in (
     "0BSD", "AGPL-1.0-only", "AGPL-3.0-only", "AGPL-3.0-or-later", "Apache-1.1", "Apache-2.0", "Artistic-2.0",
     "BlueOak-1.0.0", "BSD-1-Clause", "BSD-2-Clause", "BSD-2-Clause-Patent", "BSD-2-Clause-Views", "BSD-3-Clause",
     "BSD-3-Clause-Clear", "BSD-4-Clause", "BSL-1.0", "CC-BY-3.0", "CC-BY-4.0", "CC-BY-SA-4.0", "CC-BY-NC-4.0",
@@ -126,6 +182,9 @@ LICENCE_ALIASES = {
     "gnu general public 3": "GPL-3.0-only", "gnu general public 3 gplv3": "GPL-3.0-only", "gnu general public 2": "GPL-2.0-only",
     "gnu general public 2 gplv2": "GPL-2.0-only", "gnu lesser general public 3": "LGPL-3.0-only", "gnu lesser general public 21": "LGPL-2.1-only",
     "gnu affero general public 3": "AGPL-3.0-only", "gnu affero general public 3 agplv3": "AGPL-3.0-only",
+    "gnu general public": "GPL", "gnu gpl": "GPL", "gnu general public gpl": "GPL",
+    "gnu lesser general public": "LGPL", "gnu library or lesser general public": "LGPL", "gnu lgpl": "LGPL",
+    "gnu library or lesser general public lgpl": "LGPL", "gnu affero general public": "AGPL", "gnu agpl": "AGPL",
 }
 
 
@@ -139,11 +198,11 @@ def _canonical(licence_id: str) -> str:
     free-text name, else the string."""
     raw = licence_id.strip()
     low = raw.lower()
-    if low in KNOWN_SPDX:
-        return raw
     gnu = _DEPRECATED_GNU_RE.match(raw)
     if gnu:
         return f"{gnu.group(1).upper()}{'-or-later' if gnu.group(2) else '-only'}"
+    if low in KNOWN_SPDX or low in GNU_FAMILIES:
+        return raw
     words = re.sub(r"[^a-z0-9 ]+", " ", re.sub(r"\b(the|license|licence|version|only|software)\b|\bv(?=\d)", " ", low.replace(".", "")))
     words = re.sub(r"\s+", " ", words).strip()
     return LICENCE_ALIASES.get(words, raw)
@@ -277,11 +336,24 @@ def _parse_atom(tokens: list[str], policy: dict) -> tuple[bool | None, list[str]
     return _id_allowed(f"{base} WITH {exception}" if exception else base, policy), rest
 
 
+def _family_allowed(family: str, policy: dict) -> bool | None:
+    """A GNU family named without a version (`GPL`). Under an allowlist
+    with no licence of that family on it, every version it could mean is
+    outside the policy: denied. Otherwise the version decides, and it is
+    not stated: unknown."""
+    if policy["deny"]:
+        return False if family in policy["deny"] else None
+    in_family = any(allowed == family or allowed.startswith(f"{family}-") for allowed in policy["allow"])
+    return None if in_family else False
+
+
 def _id_allowed(licence_id: str, policy: dict) -> bool | None:
     """True/False against the policy; None for an id neither the policy nor
     the SPDX list knows (a metadata gap, reported but not failed)."""
     low = licence_id.lower()
     base = low.split(" with ")[0]
+    if base in GNU_FAMILIES and low not in policy["allow"]:
+        return _family_allowed(base, policy)
     if policy["deny"]:
         if low in policy["deny"] or base in policy["deny"]:
             return False
@@ -388,33 +460,93 @@ def _requirements_specs(text: str) -> list[str]:
     return [s for s in specs if s and not s.startswith("-")]
 
 
-def _names(specs: list[str]) -> set[str]:
-    names = set()
+_REQUIREMENT_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[([^\]]*)\])?")
+_EXTRA_MARKER_RE = re.compile(r"""extra\s*==\s*['"]([^'"]+)['"]""")
+
+
+def _requirement(spec: str) -> tuple[str, set[str], str]:
+    """(normalised name, extras asked for, environment marker) of one
+    requirement string: `requests[socks]>=2; python_version > "3.8"`."""
+    body, _, marker = spec.partition(";")
+    m = _REQUIREMENT_RE.match(body)
+    if not m:
+        return "", set(), ""
+    extras = {_normalise_name("pypi", e.strip()) for e in (m.group(2) or "").split(",") if e.strip()}
+    return _normalise_name("pypi", m.group(1)), extras, marker
+
+
+def _roots(specs: list[str]) -> dict[str, set[str]]:
+    """{name: extras asked for} for a list of requirement strings."""
+    roots: dict[str, set[str]] = {}
     for spec in specs:
-        m = re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)", spec)
-        if m:
-            names.add(_normalise_name("pypi", m.group(1)))
-    return names
+        name, extras, _ = _requirement(spec)
+        if name:
+            roots.setdefault(name, set()).update(extras)
+    return roots
+
+
+def _names(specs: list[str]) -> set[str]:
+    return set(_roots(specs))
+
+
+def _manifest_specs(manifest: Path) -> tuple[list[str], list[str], set[str]] | None:
+    """(runtime specs, optional specs, project names) of a manifest, or
+    None for a pyproject that does not parse."""
+    text = manifest.read_text(encoding="utf-8", errors="replace")
+    if manifest.name != "pyproject.toml":
+        return _requirements_specs(text), [], set()
+    try:
+        return _pyproject_specs(tomllib.loads(text))
+    except tomllib.TOMLDecodeError:
+        return None
 
 
 def _declared(manifest: Path, include_dev: bool = False) -> tuple[set[str], set[str], set[str]]:
     """(dependency names, project names, optional names left out) a manifest
     declares, normalised. With `include_dev` the optional names (extras,
     Poetry groups) count as declared and the third set is empty."""
-    text = manifest.read_text(encoding="utf-8", errors="replace")
-    projects: set[str] = set()
-    optional: list[str] = []
-    if manifest.name == "pyproject.toml":
-        try:
-            specs, optional, projects = _pyproject_specs(tomllib.loads(text))
-        except tomllib.TOMLDecodeError:
-            return set(), projects, set()
-    else:
-        specs = _requirements_specs(text)
+    read = _manifest_specs(manifest)
+    if read is None:
+        return set(), set(), set()
+    specs, optional, projects = read
     deps, extras = _names(specs), _names(optional)
     if include_dev:
         return deps | extras, projects, set()
     return deps, projects, extras - deps
+
+
+def _declared_roots(manifests: list[Path], include_dev: bool) -> dict[str, set[str]]:
+    """{name: extras} for everything the manifests declare (the optional
+    dependencies too, with `include_dev`), and the projects themselves."""
+    roots: dict[str, set[str]] = {}
+    for manifest in manifests:
+        specs, optional, projects = _manifest_specs(manifest) or ([], [], set())
+        for name, extras in _roots(specs + (optional if include_dev else [])).items():
+            roots.setdefault(name, set()).update(extras)
+        for project in projects:
+            roots.setdefault(project, set())
+    return roots
+
+
+def _required(roots: dict[str, set[str]], installed: dict[str, dict]) -> set[str]:
+    """The installed packages the roots need: each root and what it
+    requires, transitively, read from the `Requires-Dist` of the installed
+    metadata. A requirement behind an `extra == "x"` marker counts only
+    where that extra was asked for. pip, a test runner or a linter that
+    shares the environment is not in this set, and does not ship."""
+    seen: dict[str, set[str]] = {}
+    queue = list(roots.items())
+    while queue:
+        name, extras = queue.pop()
+        if name not in installed or (name in seen and extras <= seen[name]):
+            continue
+        seen[name] = seen.get(name, set()) | extras
+        for spec in installed[name].get("requires_dist") or []:
+            dep, dep_extras, marker = _requirement(str(spec))
+            wanted = {_normalise_name("pypi", e) for e in _EXTRA_MARKER_RE.findall(marker)}
+            if dep and (not wanted or wanted & seen[name]):
+                queue.append((dep, dep_extras))
+    return set(seen)
 
 
 def _python_licence(metadata: dict) -> str | None:
@@ -426,11 +558,12 @@ def _python_licence(metadata: dict) -> str | None:
         return str(expression).strip()
     licence = str(metadata.get("license") or "").strip()
     short = licence and "\n" not in licence and len(licence) <= 60 and licence.upper() not in {"UNKNOWN", "LICENSE", "LICENSE.TXT", "SEE LICENSE"}
-    if short and _canonical(licence).lower() in KNOWN_SPDX:
+    if short and _canonical(licence).lower() in KNOWN_SPDX | set(GNU_FAMILIES):
         return _canonical(licence)
-    for classifier in metadata.get("classifier") or []:
-        if classifier in CLASSIFIER_SPDX:
-            return CLASSIFIER_SPDX[classifier]
+    # Two licence classifiers say the package is offered under either.
+    stated = list(dict.fromkeys(CLASSIFIER_SPDX[c] for c in metadata.get("classifier") or [] if c in CLASSIFIER_SPDX))
+    if stated:
+        return " OR ".join(stated)
     return licence if short else None
 
 
@@ -465,9 +598,9 @@ def _python_interpreter(root: Path, manifests: list[Path]) -> str | None:
 
 
 def _python_packages(root: Path, manifests: list[Path], include_dev: bool = False) -> list[dict] | str:
-    """The packages installed in the configured interpreter, once the
-    manifests' declared runtime dependencies, or the project itself, are
-    among them. A manifest that declares nothing the check can read judges
+    """The declared dependencies and what they require, as installed in
+    the configured interpreter, once a declared runtime dependency or the
+    project itself is found there. A manifest that declares nothing the check can read judges
     nothing, rather than whatever environment happens to be on PATH; so
     does a project with no runtime dependencies, which is what an installed
     stdlib-only package resolves to (#578)."""
@@ -488,14 +621,16 @@ def _python_packages(root: Path, manifests: list[Path], include_dev: bool = Fals
         return []
     if not ((declared | projects) & set(installed)):
         return (
-            f"none of the dependencies declared in {', '.join(f'`{m.relative_to(root)}`' for m in manifests)} is installed in "
+            f"none of the dependencies declared in {', '.join(f'`{m.relative_to(root).as_posix()}`' for m in manifests)} is installed in "
             f"`{python}`'s environment, so there is no resolved tree to inventory; install the project there first "
             "(CI: a `pip install` step before this check), or point security.licences.python at the interpreter that has it"
         )
+    required = _required(_declared_roots(manifests, include_dev), installed)
     return [
-        {"ecosystem": "pypi", "name": name, "version": str(m.get("version", "?")), "licence": _python_licence(m), "source": python}
+        {"ecosystem": "pypi", "name": name, "version": str(m.get("version", "?")), "licence": _python_licence(m), "source": python,
+         "not_required": len(installed) - len(required | projects)}
         for name, m in sorted(installed.items())
-        if name not in projects
+        if name in required and name not in projects
     ]
 
 
@@ -556,12 +691,12 @@ def _inventory(root: Path, include_dev: bool) -> tuple[list[dict], list[str], li
             continue
         dev = [p for p in found if p.get("dev_skipped")]
         if dev:
-            skipped.append(f"`{lockfile.relative_to(root)}`: {len(dev)} devDependencies not judged (they do not ship; `security.licences.include_dev: true` judges them too)")
+            skipped.append(f"`{lockfile.relative_to(root).as_posix()}`: {len(dev)} devDependencies not judged (they do not ship; `security.licences.include_dev: true` judges them too)")
         packages += [p for p in found if not p.get("dev_skipped")]
     for name in ("yarn.lock", "pnpm-lock.yaml"):
         for d in _manifest_dirs(root):
             if (d / name).is_file():
-                skipped.append(f"`{(d / name).relative_to(root)}` carries no licence data, so that tree was not judged")
+                skipped.append(f"`{(d / name).relative_to(root).as_posix()}` carries no licence data, so that tree was not judged")
     manifests = _python_manifests(root)
     if manifests:
         found, notes, failed = _python_inventory(root, manifests, include_dev)
@@ -573,19 +708,24 @@ def _inventory(root: Path, include_dev: bool) -> tuple[list[dict], list[str], li
 
 def _python_inventory(root: Path, manifests: list[Path], include_dev: bool) -> tuple[list[dict], list[str], list[str]]:
     """The Python part of `_inventory`: (packages, notes, failures)."""
-    names = ", ".join(f"`{m.relative_to(root)}`" for m in manifests)
+    names = ", ".join(f"`{m.relative_to(root).as_posix()}`" for m in manifests)
     notes: list[str] = []
     found = _python_packages(root, manifests, include_dev)
     if isinstance(found, str):
         return [], notes, [found]
     if found:
         notes.append(f"Python packages read from `{found[0]['source']}`")
+        others = found[0].pop("not_required", 0)
+        for pkg in found[1:]:
+            pkg.pop("not_required", None)
+        if others:
+            notes.append(f"{others} other package(s) installed there are not required by the declared dependencies, so they were not judged (they do not ship)")
     else:
         notes.append(f"{names} declare no runtime dependencies the check can read, so no Python environment was judged")
     for manifest in manifests:
         _, _, optional = _declared(manifest, include_dev)
         if optional:
-            notes.append(f"`{manifest.relative_to(root)}`: {len(optional)} optional (extras / Poetry group) dependencies not judged (they do not ship; `security.licences.include_dev: true` judges them too)")
+            notes.append(f"`{manifest.relative_to(root).as_posix()}`: {len(optional)} optional (extras / Poetry group) dependencies not judged (they do not ship; `security.licences.include_dev: true` judges them too)")
     return found, notes, []
 
 
@@ -601,11 +741,12 @@ def run(args: list[str] | None = None) -> int:
         return reject_extra_args(CHECK_NAME, args)
     output.running("Judging every resolved dependency's licence against the policy…")
     policy_path = _policy_path()
+    policy_label = policy_path.as_posix()
     if not policy_path.is_file():
-        return _cannot_run([f"No licence policy at `{policy_path}`. install.sh seeds it; `security.licences.policy` can point elsewhere."])
+        return _cannot_run([f"No licence policy at `{policy_label}`. install.sh seeds it; `security.licences.policy` can point elsewhere."])
     policy = _read_policy(policy_path)
     if policy is None:
-        return _cannot_run([f"`{policy_path}` carries neither `allow-licenses` nor `deny-licenses`, so there is nothing to judge against."])
+        return _cannot_run([f"`{policy_label}` carries neither `allow-licenses` nor `deny-licenses`, so there is nothing to judge against."])
     root = Path.cwd()
     packages, skipped, failures = _inventory(root, config.get_bool("security.licences.include_dev", False))
     if failures:
@@ -615,7 +756,7 @@ def run(args: list[str] | None = None) -> int:
     for pkg in packages:
         per_ecosystem[pkg["ecosystem"]] = per_ecosystem.get(pkg["ecosystem"], 0) + 1
     result = {
-        "policy": str(policy_path), "judged": len(packages), "per_ecosystem": per_ecosystem,
+        "policy": policy_label, "judged": len(packages), "per_ecosystem": per_ecosystem,
         "denied": denied, "unknown": unknown, "not_scanned": skipped,
     }
     _report.write_reports(REPORT_JSON, REPORT_MD, result, _build_md_report)
@@ -627,7 +768,7 @@ def run(args: list[str] | None = None) -> int:
         output.info(f"{len(unknown)} package(s) state no SPDX licence; listed in the report, not failed")
     output.footer(REPORT_DIR, [REPORT_MD.name])
     if denied:
-        output.error(f"{len(denied)} package(s) carry a licence outside `{policy_path}`: " + ", ".join(f"{p['name']} ({p['licence']})" for p in denied[:5]) + (" …" if len(denied) > 5 else ""))
+        output.error(f"{len(denied)} package(s) carry a licence outside `{policy_label}`: " + ", ".join(f"{p['name']} ({p['licence']})" for p in denied[:5]) + (" …" if len(denied) > 5 else ""))
         return 1
     output.success(f"Every one of {len(packages)} judged licence(s) is on the allowlist")
     return 0

@@ -11,6 +11,7 @@
     <meta name="author" content="SlopStopper">
     <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity: <link rel="canonical"> declares URL identity for SEO; it loads no subresource so SRI is structurally inapplicable -->
     <link rel="canonical" href="https://slopstopper.dev/docs/architecture/index.html">
+    <link rel="alternate" type="text/markdown" href="index.html.md">
 
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://slopstopper.dev/docs/architecture/index.html">
@@ -85,6 +86,7 @@
   <li>Static HTML/CSS/JS pages served in production by a Cloudflare Worker with the <code>[assets]</code> binding.</li>
   <li>Local development and DAST use <code>slopstopper serve</code> (the bundled static server inside slopstopper-cli).</li>
   <li>Security headers live in <code>worker/headers.json</code>. The Worker applies them per path on every response, <code>slopstopper serve</code> applies the same file locally, and the CSP-drift gate reads it too, so prod and local stay identical.</li>
+  <li>The Worker serves assets with <code>html_handling: "none"</code>: a URL names a file or it is a 404. <code>.slopstopper.yml</code> sets <code>serve.html_handling: none</code> so <code>slopstopper serve</code> routes the same way, and a link that only a more forgiving server would resolve fails on the pull request.</li>
 </ul>
 <h2 id="project-layout">Project Layout</h2>
 <p><code>AGENTS.md</code> carries the top-level layout. What it leaves out:</p>
@@ -218,6 +220,16 @@ Taskfile.yml              # Thin root, `includes: { ss: ./Taskfile.ss.yml }`</co
     FB -.-&gt;|fix &amp; iterate| PR</code></pre></div></div>
   </details>
 </figure>
+<h3 id="what-the-outer-loop-leaves-out">What the outer loop leaves out</h3>
+<p>Three rules keep a run from costing more than its verdict is worth:</p>
+<ul>
+  <li><strong>A push the deploy already covers can be skipped.</strong> The URL-driven checks (the ones <a href="https://github.com/hungovercoders/slopstopper/blob/main/.github/workflows/ss-cloudflare-deployed.yml" rel="noopener noreferrer"><code>ss-cloudflare-deployed.yml</code></a> dispatches) run on pull requests, pushes to <code>main</code>, a schedule and after a deploy. Where a deploy triggers them, the push run audits a build the pull request has audited, moments before the deploy's run audits the site itself. Set the repository variable <code>SLOPSTOPPER_CHECKS_ON_DEPLOY</code> to <code>true</code> and the push run's job is skipped. Leave it unset where nothing runs the checks after a deploy, or <code>main</code> is audited only on the schedule.</li>
+  <li><strong>A job stops after 30 minutes</strong>, not at GitHub's six-hour limit. <code>SLOPSTOPPER_TIMEOUT_MINUTES</code> raises the limit for a suite that needs longer.</li>
+  <li><strong>A passing workflow starts nothing else.</strong> <a href="https://github.com/hungovercoders/slopstopper/blob/main/.github/workflows/ss-workflow-failure-issue.yml" rel="noopener noreferrer"><code>ss-workflow-failure-issue.yml</code></a> starts a job only when a workflow fails on <code>main</code>: a failed run, one that timed out or could not start, or one cancelled because a job ran past its time limit (any other cancellation raises nothing). It closes a recovered workflow's issue in a daily sweep, which looks a workflow up only while its issue is open; <code>gh workflow run ss-workflow-failure-issue.yml</code> sweeps now. A check's own issue (<code>emit --target issue</code>) still closes in the run that passes.</li>
+</ul>
+<p><code>SLOPSTOPPER_RUNNER</code> names the image every check job runs on, where the default is <code>ubuntu-latest</code>. It is for the weeks after that label moves to a new release and a tool has not caught up: <code>gh variable set SLOPSTOPPER_RUNNER --body ubuntu-24.04</code>.</p>
+<p>All three are repository variables (<code>gh variable set &lt;NAME&gt; --body &lt;value&gt;</code>, or Settings → Secrets and variables → Actions → Variables), so a refresh, which rewrites the workflow files, leaves them alone.</p>
+<p>The workflows name the default branch: they run on pushes to it and open their issues for failures on it. <code>slopstopper install</code> reads the branch from the remote and, where it is not <code>main</code>, writes its name into the workflows it copies. After renaming the default branch, re-run the installer.</p>
 <h3 id="how-the-loops-work-together">How the Loops Work Together</h3>
 <div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
   <thead><tr><th>Loop</th><th>Where</th><th>Speed</th><th>Triggered by</th></tr></thead>
@@ -240,7 +252,7 @@ Taskfile.yml              # Thin root, `includes: { ss: ./Taskfile.ss.yml }`</co
     </main>
     <footer>
         <p>SlopStopper is open source. <a href="https://github.com/hungovercoders/slopstopper" rel="noopener noreferrer">View the repository on GitHub</a>.</p>
-        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics. No cookies, no tracking scripts, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
+        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics and measures page views and load times with its Web Analytics. No cookies, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
     </footer>
     <script src="../../copy.js" defer></script>
 </body>

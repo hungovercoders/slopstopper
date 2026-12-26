@@ -108,7 +108,7 @@ framework.
 | Features | `app/features.html` | The five loops as tabs (`app/tabs.js`: one panel at a time, arrow keys, the hash follows the tab so `#hygiene` deep-links; every panel shows without script); `<details>` workflow excerpt per check; a jump row to the sections below and a Back-to-top pill |
 | Tools | `app/tools.html` | The tool groups as tabs (`app/tabs.js`, as on Features); `<details>` config or workflow excerpt per tool |
 | Learn | `app/learn.html` | **Copy** button on the demo setup block (`app/copy.js`). Lists the course's lessons and links each to its page under `app/learn/`; `cli/tests/test_learn_page.py` keeps the list identical to `docs/learn/README.md` |
-| Lessons | `app/learn/NN-slug.html` | Generated from `docs/learn/NN-slug.md` by `scripts/learnsite.py` (`task contributing:learn:site`), never edited by hand. The chrome is read from `app/learn.html`; **Copy** buttons on the command blocks; `<details>` for solutions and episode scripts; previous and next links |
+| Lessons | `app/learn/NN-<slug>.html` | Generated from `docs/learn/NN-<slug>.md` by `scripts/learnsite.py` (`task contributing:learn:site`), never edited by hand. The chrome is read from `app/learn.html`; **Copy** buttons on the command blocks; `<details>` for solutions and episode scripts; previous and next links |
 | Docs | `app/docs.html` | The landing page for the reference docs: three hand-written doors in, then the section list between `<!-- docs:begin -->` and `<!-- docs:end -->`, which `scripts/docsite.py` owns |
 | Doc pages | `app/docs/<dir>/<name>.html` | Generated from `docs/<dir>/<NAME>.md` by `scripts/docsite.py` (`task contributing:docs:site`), never edited by hand, for the sections an adopter reads (`sitemd.SITE_SECTIONS`; the site is for people using slopstopper, so the docs about working on this repository stay on GitHub): a README becomes its directory's `index.html`, any other doc its name in lower case with hyphens. The chrome is read from `app/docs.html`; a breadcrumb and the section's other pages. A `mermaid` fence shows as an SVG per theme from `app/assets/docs/diagrams/`, rendered by `task contributing:docs:diagrams`, with the source folded beneath. The lessons stay under `app/learn/` |
 | Feedback | `app/feedback.html` | GitHub Discussions comments via the Giscus embed, loaded on a button press (`app/feedback.js`) |
@@ -119,6 +119,21 @@ to the six main pages (Privacy is reached from the footer). Features carries a s
 for its jump row; the header rules in `app/shared.css` are scoped to
 `header nav` so it styles itself, and the distinct labels keep the two
 landmarks unique for the accessibility audit.
+
+### Markdown twins
+
+Every page has a markdown twin beside it at its own URL plus `.md`
+(`app/features.html.md`; `/index.html.md` for `/`) and names it in its
+head with `<link rel="alternate" type="text/markdown">`, so an AI agent
+can read the page without its chrome. `task contributing:site:markdown`
+runs `slopstopper markdown build app`, the command an adopter uses, which
+writes each twin from the page's `<main>`: one converter for the
+hand-written and the generated pages, with links made absolute and
+decoration (inline SVG, buttons, anything `aria-hidden`) dropped. The
+twins are committed and never edited by hand;
+`cli/tests/test_site_markdown.py` fails while one is stale, and
+`ss:reliability:agent-markdown` audits them with `require: true`
+([AGENT_MARKDOWN.md](../reliability/AGENT_MARKDOWN.md)).
 
 ## File Map
 
@@ -134,6 +149,7 @@ app/docs/**/*.html  ← Doc pages, generated (task contributing:docs:site)
 app/assets/docs/diagrams/
                     ← The docs' Mermaid diagrams as SVG, one per theme, plus
                        the .mmd source of each (task contributing:docs:diagrams)
+app/**/*.html.md    ← Each page's markdown twin, generated (task contributing:site:markdown)
 app/feedback.html   ← Feedback page        app/feedback.css   ← Feedback styles
 app/privacy.html   ← Privacy page         app/privacy.css    ← Privacy styles
 app/shared.css      ← Brand tokens, header/nav/footer, cards, code blocks

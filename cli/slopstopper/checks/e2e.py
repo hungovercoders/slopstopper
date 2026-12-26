@@ -34,6 +34,8 @@ Configuration (.slopstopper.yml, all optional):
       e2e: /,/pricing            # start paths for the journeys (default /)
     e2e:
       max_links: 25              # nav links followed per start path
+    reliability:
+      workers: 2                 # pages checked at once (see checks/_playwright.py)
 
 See .slopstopper.yml.example for the canonical schema.
 
@@ -49,7 +51,7 @@ Exit codes:
 
 from __future__ import annotations
 
-from slopstopper import config, output
+from slopstopper import config, discovery, output
 from slopstopper.checks import _playwright
 
 CHECK = _playwright.Check(
@@ -95,7 +97,7 @@ def _max_links() -> int:
 
 def _build_env(url: str, ci_mode: bool) -> dict[str, str]:
     env = _playwright.base_env(CHECK, url, ci_mode)
-    env.setdefault("E2E_PAGES", str(config.get("pages.e2e", "/")))
+    _playwright.default_pages(env, "E2E_PAGES", discovery.configured_pages_csv("e2e"))
     env.setdefault("E2E_MAX_LINKS", str(_max_links()))
     return env
 

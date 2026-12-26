@@ -58,8 +58,8 @@ USER_AGENT = "SlopStopper-LlmsTxt-Check/1.0"
 DEFAULT_PATH = "/llms.txt"
 MARKDOWN_CONTENT_TYPES = ("text/plain", "text/markdown")
 
-# Matches a markdown inline link: [label](target)
-LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+# Capture the destination only, leaving out an optional Markdown link title.
+LINK_RE = re.compile(r"\[[^\]]+\]\(\s*([^\s)]+)(?:\s[^)]*)?\)")
 
 # Consumed by `slopstopper emit reliability:llms-txt --target pr-comment`.
 # No issue keys: the check's exit code fails the workflow, no

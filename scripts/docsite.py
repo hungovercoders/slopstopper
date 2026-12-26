@@ -386,7 +386,8 @@ def sync_pages(found: list[Doc], check: bool) -> int:
         else:
             print(f"✓ {rel}")
     for stray in sorted(p for p in OUT.rglob("*") if p.is_file()) if OUT.exists() else []:
-        if stray not in wanted:
+        # `page.html.md` is the page's markdown twin, kept by `slopstopper markdown build`.
+        if stray not in wanted and stray.with_suffix("") not in wanted:
             print(f"✗ {stray.relative_to(ROOT)} has no doc; delete it")
             problems += 1
     return problems

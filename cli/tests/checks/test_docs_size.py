@@ -17,14 +17,14 @@ def test_split_doc_files_finds_markdown(docs_tree):
 def test_split_doc_files_excludes_archive(docs_tree):
     docs_tree({"a.md": "alpha", "archive/old.md": "archived"})
     found = docs_size._split_doc_files(Path("docs"))[0]
-    rels = sorted(str(p) for p in found)
+    rels = sorted(p.as_posix() for p in found)
     assert rels == ["docs/a.md"]
 
 
 def test_docs_exclude_replaces_the_archive_default(docs_tree, write_config):
     write_config("hygiene:\n  docs:\n    exclude: [docs/course/**]\n")
     docs_tree({"a.md": "alpha", "course/01/lesson.md": "lesson", "archive/old.md": "archived"})
-    rels = sorted(str(p) for p in docs_size._split_doc_files(Path("docs"))[0])
+    rels = sorted(p.as_posix() for p in docs_size._split_doc_files(Path("docs"))[0])
     assert rels == ["docs/a.md", "docs/archive/old.md"]
 
 
@@ -206,7 +206,16 @@ def test_run_against_oversized_corpus_flags_alerts(docs_tree, write_config, caps
 def test_a_docs_exclude_entry_that_is_not_repo_relative_is_ignored_with_a_warning(docs_tree, write_config, capsys):
     write_config("hygiene:\n  docs:\n    exclude: [/etc/**, ../**, docs/archive/**]\n")
     docs_tree({"a.md": "alpha", "archive/old.md": "archived"})
-    rels = sorted(str(p) for p in docs_size._split_doc_files(Path("docs"))[0])
+    rels = sorted(p.as_posix() for p in docs_size._split_doc_files(Path("docs"))[0])
     assert rels == ["docs/a.md"]
     out = capsys.readouterr().out
     assert "/etc/**" in out and "../**" in out and "ignored" in out
+
+
+def test_a_dangling_symlink_is_said_and_skipped(docs_tree, capsys):
+    """A symlink to a file that is gone ended docs-size, docs-structure and
+    docs-accuracy with a FileNotFoundError traceback."""
+    docs = docs_tree({"a.md": "# A\n"})
+    (docs / "dangling.md").symlink_to("nowhere.md")
+    assert docs_size.run() == 0
+    assert "dangling.md is a symlink to a path that does not exist" in capsys.readouterr().out

@@ -10,6 +10,7 @@ version: '3'
 #
 #   task -t cli/Taskfile.yml test
 #   task -t cli/Taskfile.yml test -- -k docs_size   # filter
+#   task -t cli/Taskfile.yml test -- -n 0 --pdb     # one process, for a debugger
 #
 # or from cli/:
 #
@@ -31,4 +32,7 @@ tasks:
     desc: Run the pytest suite
     deps: [install]
     cmds:
-      - .venv/bin/pytest tests/ {{.CLI_ARGS}}
+      # One worker per core (pytest-xdist). Every test works in its own tmp
+      # dir and binds an ephemeral port, so they do not meet. A later flag
+      # wins, so `-- -n 0` runs them in this process (for --pdb, say).
+      - .venv/bin/pytest tests/ -n auto {{.CLI_ARGS}}

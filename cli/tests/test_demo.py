@@ -25,6 +25,7 @@ import pytest
 
 from slopstopper import cli, config, demo
 from slopstopper.checks import (
+    agent_markdown,
     csp_exceptions,
     docs_accuracy,
     docs_structure,
@@ -271,6 +272,11 @@ def test_sitemap_fails_only_on_the_unlisted_history_page(served_demo, demo_cwd):
 def test_the_other_discovery_files_pass(served_demo):
     assert robots_txt.run(["--url", served_demo]) == 0
     assert llms_txt.run(["--url", served_demo]) == 0
+
+
+def test_a_site_that_offers_no_markdown_passes_with_a_note(served_demo, demo_cwd):
+    assert agent_markdown.run(["--url", served_demo]) == 0
+    assert "offer no markdown version" in (demo_cwd / agent_markdown.REPORT_MD).read_text()
 
 
 def _run_browser_check(check: str, cwd: Path, url: str) -> subprocess.CompletedProcess:

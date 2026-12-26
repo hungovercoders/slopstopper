@@ -73,19 +73,19 @@ def test_format_findings_section_empty():
     assert sast._format_findings_section([], "Heading", "ICON") == ""
 
 
-def test_collect_parsing_errors_picks_yaml_partial_parse():
-    errors = [
-        {
-            "type": ["PartialParsing"],
-            "path": ".github/workflows/x.yml",
-            "spans": [{"start": {"line": 12}}],
-        },
-        {"type": ["OtherType"], "path": "irrelevant"},  # ignored
-    ]
-    out = sast._collect_parsing_errors(errors)
-    assert ".github/workflows/x.yml" in out
-    assert 12 in out[".github/workflows/x.yml"]
-    assert "irrelevant" not in out
+def test_mixed_scan_errors_are_all_reported_without_a_clean_status():
+    md = sast._build_md_report({"results": [], "errors": [
+        {"type": ["PartialParsing"], "path": "login.py", "spans": [{"start": {"line": 42}}]},
+        {"type": "Timeout", "path": "charge.ts", "message": "Too slow\nextra detail"},
+        {"type": ["OutOfMemory"], "path": "big.js"},
+    ]})
+    assert "PartialParsing" in md and "login.py" in md and "line 42" in md
+    assert "Timeout" in md and "charge.ts" in md and "Too slow" in md
+    assert "OutOfMemory" in md and "big.js" in md
+    assert "extra detail" not in md
+    assert "YAML" not in md
+    assert "No findings detected" not in md
+    assert "Results may be incomplete" in md
 
 
 def test_format_scan_errors_explanation_yaml_path():
@@ -96,9 +96,9 @@ def test_format_scan_errors_explanation_yaml_path():
          "spans": [{"start": {"line": 2}}]},
     ]
     out = sast._format_scan_errors_explanation(errors)
-    assert "parsing errors in YAML workflow files" in out
+    assert "PartialParsing" in out and "line 2" in out
     assert "`.github/workflows/x.yml`" in out
-    assert "Safe to ignore" in out or "safe to ignore" in out.lower()
+    assert "safe to ignore" not in out.lower()
 
 
 def test_format_scan_errors_explanation_generic_path():
@@ -106,6 +106,44 @@ def test_format_scan_errors_explanation_generic_path():
     out = sast._format_scan_errors_explanation(errors)
     assert "Semgrep reported 1 error(s)" in out
     assert "Something broke" in out
+
+
+WORKFLOW_PARSE = {"type": ["PartialParsing"], "path": ".github/workflows/ci.yml", "spans": [{"start": {"line": 7}}]}
+MIXED_ERRORS = [
+    {"type": ["PartialParsing"], "path": "src/auth/login.py", "spans": [{"start": {"line": 42}}]},
+    {"type": "Timeout", "path": "src/payments/charge.ts", "message": "Timeout when running rule x"},
+    WORKFLOW_PARSE,
+]
+
+
+def test_workflow_parse_errors_alone_leave_the_status_green():
+    """Semgrep cannot read the shell in a workflow's `run:` block as YAML
+    and skips that span. Nothing is left unscanned, so a repo whose only
+    scan errors are those keeps its clean status."""
+    md = sast._build_md_report({"results": [], "errors": [WORKFLOW_PARSE]})
+    assert "## ✅ SAST Status" in md
+    assert "1. PartialParsing in `.github/workflows/ci.yml` (line 7)" in md
+    assert "1 of these are partial parses of workflow files" in md
+    assert "They do not make the scan incomplete." in md
+    assert "The other" not in md
+
+
+def test_the_workflow_note_covers_workflow_files_and_nothing_else():
+    md = sast._build_md_report({"results": [], "errors": MIXED_ERRORS})
+    assert "## ✅ SAST Status" not in md
+    assert "No findings were reported in the code scanned. Review the scan errors above." in md
+    assert "1 of these are partial parses of workflow files" in md
+    assert "The other 2 did: a finding in one of those files would not appear in this report." in md
+
+
+def test_a_partial_parse_outside_the_workflows_is_not_reassured():
+    out = sast._format_scan_errors_explanation([MIXED_ERRORS[0]])
+    assert "1. PartialParsing in `src/auth/login.py` (line 42)" in out
+    assert "workflow files" not in out
+
+
+def test_the_report_names_the_task_that_exists():
+    assert "`task ss:security:sast`" in sast._build_md_report({"results": [], "errors": []})
 
 
 def test_format_scan_errors_explanation_empty():
@@ -133,7 +171,7 @@ def test_build_md_report_includes_errors_summary():
         "errors": [{"type": ["PartialParsing"], "path": "x.yml", "spans": [{"start": {"line": 1}}]}],
     })
     assert "Semgrep encountered 1 scan error(s)" in md
-    assert "parsing errors in YAML" in md
+    assert "PartialParsing" in md and "x.yml" in md
 
 
 # ── subprocess / runtime ─────────────────────────────────────────

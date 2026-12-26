@@ -75,7 +75,7 @@ instead of parsing the decorated text. The others (`discover`,
 `templates`, `badges`, `cloudflare preview-url`) already print a single
 plain value a shell can use. These shapes are a contract like the exit
 codes: add a key freely, never rename or remove one without a note in the
-CLI README. `cli/tests/test_cli.py` pins them, and `cli/tests/test_demo.py` the `demo` row.
+CLI README. `cli/tests/test_cli.py` pins them, `cli/tests/test_demo.py` the `demo` row and `cli/tests/test_ruleset.py` the `ruleset` row.
 
 | Command | Prints |
 |---|---|
@@ -89,6 +89,7 @@ CLI README. `cli/tests/test_cli.py` pins them, and `cli/tests/test_demo.py` the 
 | `config get <key> [<default>] --json` | the value as JSON: a list stays a list, an unset key prints the default (an explicit `""` included), or `null` when none was given |
 | `checks list --json` | a list of `{name, summary, workflow, disabled}` |
 | `demo --json` | `{out, written, skipped, failures}`: the directory, the files written and the ones left alone, and every deliberate finding as `{check, finding, fix}` |
+| `ruleset --json` | `{path, exists, current, written, applied, required, left_out, added, removed}`: `required` is `[{context, workflow}]`, `left_out` is `[{workflow, reason}]`, `added`/`removed` are the checks the file gained and lost, `applied` is `created`, `updated` or `null`; or `{error}` with exit 2 |
 
 ## Quick verification checklist
 
@@ -119,13 +120,17 @@ can fail a Python test).
 ```bash
 task contributing:test                       # whole suite
 task contributing:test -- -k docs_size       # filter (any pytest args after --)
+task contributing:test -- -n 0 --pdb         # one process instead of one per core
 task -t cli/Taskfile.yml test                # same thing, without the alias
 ```
 
 The target creates and reuses a project-local venv at `cli/.venv/`
 (gitignored) with the `test` extra installed, so it doesn't fight system
 Python under PEP 668. CI runs the identical target from
-[`ci-cli.yml`](../../.github/workflows/ci-cli.yml).
+[`ci-cli.yml`](../../.github/workflows/ci-cli.yml) on every pull request
+and every push to `main`, whatever the change touches: the tests read
+files all over the repo. A red run on `main` or the nightly schedule
+raises a `❌ Workflow Failure:` issue.
 
 ## Workflow
 
