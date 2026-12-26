@@ -15,7 +15,7 @@ Two companion checks cover licences. The dependency review runs only in CI: it i
 ## You will need
 
 - The demo repo from the [syllabus](https://slopstopper.dev/learn.html), with the CLI on PATH.
-- `trivy` on PATH. `brew install trivy`, or a release binary from [github.com/aquasecurity/trivy](https://github.com/aquasecurity/trivy/releases); the suite's own workflow installs it from the Trivy apt repository and this course's CI does the same. The first run downloads the vulnerability database, which takes a minute.
+- `trivy` on PATH. `brew install trivy`, or a release binary from [github.com/aquasecurity/trivy](https://github.com/aquasecurity/trivy/releases); the suite's own workflow installs one pinned release, checked against its SHA-256, and this course's CI does the same. The first run downloads the vulnerability database, which takes a minute.
 
 ```sh
 trivy --version | head -1

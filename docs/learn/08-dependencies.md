@@ -47,8 +47,8 @@ has the table.
 - The demo repo from the [syllabus](README.md), with the CLI on PATH.
 - `trivy` on PATH. `brew install trivy`, or a release binary from
   [github.com/aquasecurity/trivy](https://github.com/aquasecurity/trivy/releases);
-  the suite's own workflow installs it from the Trivy apt repository
-  and this course's CI does the same. The first run downloads the
+  the suite's own workflow installs one pinned release, checked against
+  its SHA-256, and this course's CI does the same. The first run downloads the
   vulnerability database, which takes a minute.
 
 <!-- learn -->

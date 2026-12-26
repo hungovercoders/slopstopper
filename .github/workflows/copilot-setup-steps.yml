@@ -27,11 +27,9 @@ jobs:
           python-version: '3.11'
 
       - name: Install Semgrep
-        # SAST runs semgrep via subprocess. Installed via pip to match
-        # ss-security-sast-check.yml, because semgrep isn't pinned via mise anywhere.
-        run: |
-          pip install --upgrade pip
-          pip install semgrep
+        # SAST runs semgrep via subprocess. The version is the one
+        # ss-security-sast-check.yml runs, from the file that pins it.
+        run: bash .github/actions/ss-setup/install-tool.sh semgrep
 
       - name: Set up slopstopper toolchain
         # Installs node + task from mise.toml ([tools]) onto PATH, so both are

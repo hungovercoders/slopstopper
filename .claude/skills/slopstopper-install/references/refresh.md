@@ -38,6 +38,10 @@ What still needs re-checking after a refresh:
 - **`.github/dependency-review-config.yml`** is seeded on the first refresh that ships it, and the dependency review switches from the old inline `deny-licenses` to this allowlist. Check that the licences your dependencies already use are on it before merging the refresh; a missing one fails the next PR that touches that dependency.
 - **`.github/labeler.yml`** if upstream's labeler template added categories you want (the installer never overwrites your existing file, so new categories don't land automatically).
 
+### Scanner versions move with the refresh
+
+Gitleaks, Trivy and Semgrep run in CI at the versions written in `.github/actions/ss-setup/install-tool.sh` (the two binaries are checked against a SHA-256 there too). The file is slopstopper's, replaced on every refresh, so a refresh is what moves a scanner: say so when the diff shows a version change, because a newer scanner can report findings the old one did not. Lizard is pinned by the CLI itself and moves with the CLI pin. Do not edit the file in the adopter's repo; a refresh overwrites it.
+
 ### Move the CLI pin (intentional upgrades)
 
 `slopstopper-cli` is pinned per-repo in `mise.toml` (`[tools]` "pipx:slopstopper-cli"), and a plain refresh installs exactly that version and never bumps the CLI. This is deliberate: a breaking upstream release can't surprise the repo. To move the pin:

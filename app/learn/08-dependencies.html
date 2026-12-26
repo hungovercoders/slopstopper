@@ -76,7 +76,7 @@
 <h2 id="you-will-need">You will need</h2>
 <ul>
   <li>The demo repo from the <a href="../learn.html">syllabus</a>, with the CLI on PATH.</li>
-  <li><code>trivy</code> on PATH. <code>brew install trivy</code>, or a release binary from <a href="https://github.com/aquasecurity/trivy/releases" rel="noopener noreferrer">github.com/aquasecurity/trivy</a>; the suite's own workflow installs it from the Trivy apt repository and this course's CI does the same. The first run downloads the vulnerability database, which takes a minute.</li>
+  <li><code>trivy</code> on PATH. <code>brew install trivy</code>, or a release binary from <a href="https://github.com/aquasecurity/trivy/releases" rel="noopener noreferrer">github.com/aquasecurity/trivy</a>; the suite's own workflow installs one pinned release, checked against its SHA-256, and this course's CI does the same. The first run downloads the vulnerability database, which takes a minute.</li>
 </ul>
 <div class="codeblock codeblock--sh" data-copyable><pre><code>trivy --version | head -1</code></pre></div>
 <div class="codeblock codeblock--out" tabindex="0"><pre><code>Version: 0.74.0</code></pre></div>

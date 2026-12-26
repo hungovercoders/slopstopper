@@ -46,3 +46,18 @@ updates:
     labels: ["maintenance"]
     commit-message:
       prefix: "chore(deps)"
+  # The CLI's one runtime dependency (lizard, pinned exactly in
+  # cli/pyproject.toml) and the release job's hash-pinned build tooling
+  # (cli/build-requirements.txt). Pinned versions only move by pull request,
+  # so something has to raise the pull request.
+  - package-ecosystem: pip
+    directory: "/cli"
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      pip:
+        patterns: ["*"]
+    labels: ["maintenance"]
+    commit-message:
+      prefix: "chore(deps)"

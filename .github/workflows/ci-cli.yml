@@ -66,18 +66,11 @@ jobs:
         # over both download attempts sits here.
         uses: ./.github/actions/ss-playwright
         timeout-minutes: 12
-      - name: Install Semgrep (test_demo.py's SAST finding)
-        # The same pip install as ss-security-sast-check.yml. Lesson 10's
-        # ZAP runs from Docker, which the runner already has.
-        run: pip install semgrep
-      - name: Install Trivy (test_demo.py's dependency finding)
-        # The same apt repository as ss-security-vulnerability-all-check.yml.
-        run: |
-          set -e
-          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
-          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" | sudo tee /etc/apt/sources.list.d/trivy.list
-          sudo apt-get update -qq && sudo apt-get install -y trivy
-          trivy --version
+      - name: Install Semgrep and Trivy (test_demo.py's SAST and dependency findings)
+        # The pinned versions the shipped workflows run, from the one file
+        # that holds them. Lesson 10's ZAP runs from Docker, which the runner
+        # already has.
+        run: bash .github/actions/ss-setup/install-tool.sh semgrep trivy
       - name: Run CLI tests
         run: task -t cli/Taskfile.yml test
 
@@ -200,37 +193,28 @@ jobs:
         uses: ./.github/actions/ss-playwright
         timeout-minutes: 12
       - name: Install Gitleaks (lesson 6)
-        # The same pinned release as ss-security-secrets-check.yml.
+        # The pinned, checksummed release the shipped workflows run: one file
+        # holds every scanner's version. Lesson 10's ZAP runs from Docker,
+        # which the runner already has.
         if: contains(matrix.tools, 'gitleaks')
-        env:
-          GITLEAKS_VERSION: "8.30.1"
-        run: |
-          set -e
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
-            | tar -xz -C /usr/local/bin gitleaks
-          gitleaks version
+        run: bash .github/actions/ss-setup/install-tool.sh gitleaks
       - name: Install Semgrep (lesson 7)
-        # The same pip install as ss-security-sast-check.yml. Lesson 10's
-        # ZAP runs from Docker, which the runner already has.
         if: contains(matrix.tools, 'semgrep')
-        run: pip install semgrep
+        run: bash .github/actions/ss-setup/install-tool.sh semgrep
       - name: Install Trivy (lesson 8)
-        # The same apt repository as ss-security-vulnerability-all-check.yml.
         if: contains(matrix.tools, 'trivy')
-        run: |
-          set -e
-          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
-          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" | sudo tee /etc/apt/sources.list.d/trivy.list
-          sudo apt-get update -qq && sudo apt-get install -y trivy
-          trivy --version
+        run: bash .github/actions/ss-setup/install-tool.sh trivy
       - name: Install vhs (to validate the lesson tapes' syntax)
         if: contains(matrix.tools, 'vhs')
         env:
           VHS_VERSION: "0.10.0"
+          # From the release's checksums.txt; change it with the version.
+          VHS_SHA256: "b552c3870aca101dcafe533cfef32dceb7b783400ad32642e728775c9f125407"
         run: |
           set -e
-          curl -sSfL "https://github.com/charmbracelet/vhs/releases/download/v${VHS_VERSION}/vhs_${VHS_VERSION}_Linux_x86_64.tar.gz" \
-            | tar -xz -C /tmp "vhs_${VHS_VERSION}_Linux_x86_64/vhs"
+          curl -sSfL -o /tmp/vhs.tar.gz "https://github.com/charmbracelet/vhs/releases/download/v${VHS_VERSION}/vhs_${VHS_VERSION}_Linux_x86_64.tar.gz"
+          echo "${VHS_SHA256}  /tmp/vhs.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/vhs.tar.gz -C /tmp "vhs_${VHS_VERSION}_Linux_x86_64/vhs"
           sudo mv "/tmp/vhs_${VHS_VERSION}_Linux_x86_64/vhs" /usr/local/bin/vhs
           vhs --version
       - name: The lesson tapes match their lessons

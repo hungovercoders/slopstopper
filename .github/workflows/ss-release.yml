@@ -1,11 +1,19 @@
 name: SlopStopper · Release
 
-# Tag-triggered release flow. On any `v*.*.*` push tag, build the
-# wheel + sdist with hatch, extract the matching section from
-# CHANGELOG.md as the release notes, create a GitHub Release with
-# both artifacts attached, and publish to PyPI via the OIDC Trusted
-# Publisher flow. The one-time PyPI publisher trust relationship is
-# documented in docs/runbooks/RELEASE.md.
+# Tag-triggered release flow, in two jobs. On any `v*.*.*` push tag:
+#
+#   build    builds the wheel + sdist with hatch and extracts the matching
+#            section of CHANGELOG.md as the release notes. It can read the
+#            repo and nothing else, and it is the only job that runs build
+#            tooling.
+#   publish  takes what `build` uploaded, signs it, attaches it to a GitHub
+#            Release and publishes it to PyPI via the OIDC Trusted Publisher
+#            flow. It checks nothing out and installs nothing, so the token
+#            that can publish is never in a job that runs third-party code
+#            from PyPI.
+#
+# The one-time PyPI publisher trust relationship is documented in
+# docs/runbooks/RELEASE.md.
 #
 # Pushing the tag:
 #   git tag v0.3.0 -m "0.3.0"
@@ -22,16 +30,17 @@ on:
         required: true
         type: string
 
+# What every job gets unless it asks for more. Only `publish` does.
 permissions:
-  contents: write       # create GitHub Releases + upload assets
-  id-token: write       # OIDC token for keyless Sigstore signing (attestation)
-  attestations: write   # store the build provenance attestation on the repo
+  contents: read
 
 jobs:
-  build-and-release:
-    name: Build wheel + sdist, create GitHub Release
+  build:
+    name: Build wheel + sdist
     runs-on: ${{ vars.SLOPSTOPPER_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,6 +48,9 @@ jobs:
           # CHANGELOG diff and git describe both need full history.
           fetch-depth: 0
           ref: ${{ github.event.inputs.tag || github.ref }}
+          # Nothing in this job pushes, so the token is not left in .git/config
+          # for the build tooling to read.
+          persist-credentials: false
 
       - name: Resolve tag + version
         id: tag
@@ -76,27 +88,19 @@ jobs:
           python-version: '3.11'
 
       - name: Install build tooling
-        run: pip install --upgrade build
+        # `build`, `hatchling` and their dependencies at the exact versions and
+        # hashes in cli/build-requirements.txt. pip refuses any file whose
+        # SHA-256 is not listed there.
+        run: pip install --disable-pip-version-check --require-hashes -r cli/build-requirements.txt
 
       - name: Build wheel + sdist
         working-directory: cli
-        run: python -m build
+        # --no-isolation builds with what the step above installed. An
+        # isolated build would resolve `hatchling` afresh from PyPI, unpinned.
+        run: python -m build --no-isolation
 
       - name: List built artifacts
         run: ls -la cli/dist/
-
-      # Sign the wheel + sdist with keyless Sigstore (GitHub OIDC). The
-      # attestation goes to the public transparency log and is attached
-      # to the repo's attestations index. Adopters verify with:
-      #
-      #   gh attestation verify <wheel> --owner hungovercoders
-      #
-      # The OIDC token is scoped to this workflow run, so there are no
-      # keys to manage and no tokens to rotate.
-      - name: Generate build provenance attestation
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
-        with:
-          subject-path: 'cli/dist/*'
 
       - name: Extract release notes for this version from CHANGELOG.md
         id: notes
@@ -123,10 +127,59 @@ jobs:
           head -40 release-notes.md
           echo "------------------------------"
 
+      - name: Hand the built files and the notes to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          # Two paths, so the artifact keeps them relative to the repo root:
+          # cli/dist/ and release-notes.md, where the publish job reads them.
+          path: |
+            cli/dist/
+            release-notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Attest, create GitHub Release, publish to PyPI
+    needs: build
+    runs-on: ${{ vars.SLOPSTOPPER_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    # A named environment, so a required reviewer can be put in front of
+    # every publish in the repo's settings without editing this file. With
+    # no protection rule on it, the job runs straight through.
+    environment: pypi
+    permissions:
+      contents: write       # create GitHub Releases + upload assets
+      id-token: write       # OIDC token: Sigstore signing, and PyPI's upload token
+      attestations: write   # store the build provenance attestation on the repo
+    steps:
+      - name: Fetch the built files and the notes
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release
+
+      - name: List what will be published
+        run: ls -la cli/dist/
+
+      # Sign the wheel + sdist with keyless Sigstore (GitHub OIDC). The
+      # attestation goes to the public transparency log and is attached
+      # to the repo's attestations index. Adopters verify with:
+      #
+      #   gh attestation verify <wheel> --owner hungovercoders
+      #
+      # The OIDC token is scoped to this workflow run, so there are no
+      # keys to manage and no tokens to rotate.
+      - name: Generate build provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: 'cli/dist/*'
+
       - name: Create GitHub Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.tag.outputs.tag }}
+          # No checkout in this job, so gh is told which repo it is in.
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
           # Skip if a release already exists for this tag (idempotent re-runs).
           if gh release view "$TAG" >/dev/null 2>&1; then

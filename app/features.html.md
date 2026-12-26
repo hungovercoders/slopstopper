@@ -40,7 +40,8 @@ name: SlopStopper · SAST Analysis
         steps:
           - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
           - uses: ./.github/actions/ss-setup
-          - run: pip install semgrep
+            with:
+              tools: semgrep   # the version pinned in the action
           - run: task ss:security:sast
           - if: github.event_name == 'pull_request'
             run: slopstopper emit security:sast --target pr-comment
@@ -86,7 +87,8 @@ name: SlopStopper · Secrets Detection
           - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
             with: { fetch-depth: 0 }
           - uses: ./.github/actions/ss-setup
-          - run: curl -sL gitleaks/install.sh | bash
+            with:
+              tools: gitleaks   # pinned, and checked against its SHA-256
           - run: task ss:security:secrets
           - if: github.event_name == 'pull_request'
             run: slopstopper emit security:secrets --target pr-comment
@@ -107,7 +109,8 @@ name: SlopStopper · Dependency Vulnerability Scan
         steps:
           - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
           - uses: ./.github/actions/ss-setup
-          - run: sudo apt-get install -y trivy   # from Aqua's apt repo
+            with:
+              tools: trivy   # pinned, and checked against its SHA-256
           - run: task ss:security:vulnerability:all
           - if: github.event_name == 'pull_request'
             run: slopstopper emit security:vulnerability:all --target pr-comment
@@ -433,8 +436,7 @@ name: SlopStopper · Code Complexity Check
         name: Check Code Complexity with Lizard
         steps:
           - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-          - uses: ./.github/actions/ss-setup
-          - run: pip install lizard
+          - uses: ./.github/actions/ss-setup   # Lizard comes with the CLI
           - run: task ss:hygiene:complexity
           - if: github.event_name == 'pull_request'
             run: slopstopper emit hygiene:complexity --target pr-comment

@@ -106,7 +106,8 @@ jobs:
         steps:
           - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
           - uses: ./.github/actions/ss-setup
-          - run: pip install semgrep
+            with:
+              tools: semgrep   # the version pinned in the action
           - run: task ss:security:sast
 ```
 
@@ -152,7 +153,8 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/ss-setup
-      - run: sudo apt-get install -y trivy   # from Aqua's apt repo
+        with:
+          tools: trivy   # pinned, and checked against its SHA-256
       - run: task ss:security:vulnerability:all   # trivy fs, HIGH+CRITICAL gate
 ```
 
@@ -198,6 +200,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with: { fetch-depth: 0 }
       - uses: ./.github/actions/ss-setup
+        with:
+          tools: gitleaks   # pinned, and checked against its SHA-256
       - run: task ss:security:secrets
 ```
 

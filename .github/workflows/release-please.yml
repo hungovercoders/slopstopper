@@ -35,6 +35,9 @@ permissions:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    # One API round trip per run; a hang must not sit for six hours holding
+    # an App token that can write to the repo.
+    timeout-minutes: 10
     steps:
       # Mint a short-lived GitHub App installation token instead of using
       # GITHUB_TOKEN. Two reasons:

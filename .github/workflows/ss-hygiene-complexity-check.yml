@@ -42,12 +42,9 @@ jobs:
         # Python, the mise-pinned toolchain (task, node, slopstopper-cli) and,
         # in the slopstopper repo only, the CLI from source. One local
         # composite action; install.sh copies it in next to the workflows.
+        # Lizard comes with the CLI, as its one runtime dependency, at the
+        # version the CLI pins. The check runs it from the CLI's own Python.
         uses: ./.github/actions/ss-setup
-
-      - name: Install Lizard
-        run: |
-          pip install --upgrade pip
-          pip install lizard
 
       - name: Run complexity analysis
         id: check

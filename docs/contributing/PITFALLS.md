@@ -32,6 +32,11 @@ before; the rule is "do the obvious thing the obvious way."
   step, because composite steps carry no timeout of their own. A shape
   test fails on any copy.
 
+- **Installing a scanner in a workflow step.** `pip install <tool>` or
+  `curl … | tar` runs whatever upstream published that day. Put the
+  tool, its version and its SHA-256 in
+  `.github/actions/ss-setup/install-tool.sh` and ask for it with `tools:`
+  on the ss-setup step. `cli/tests/test_pinned_tools.py` fails on a copy.
 - **Adding a workflow that runs on `pull_request` without the
   concurrency block.** Each push to a PR starts every check again, and
   without the group above `jobs:` the runs on the replaced commit carry

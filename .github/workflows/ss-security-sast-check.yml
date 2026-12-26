@@ -43,12 +43,11 @@ jobs:
         # Python, the mise-pinned toolchain (task, node, slopstopper-cli) and,
         # in the slopstopper repo only, the CLI from source. One local
         # composite action; install.sh copies it in next to the workflows.
+        # `tools` adds Semgrep at the version pinned in the action's
+        # install-tool.sh.
         uses: ./.github/actions/ss-setup
-
-      - name: Install Semgrep
-        run: |
-          pip install --upgrade pip
-          pip install semgrep
+        with:
+          tools: semgrep
 
       # The check itself is the gate: it exits 1 on blocking findings, so
       # this step's outcome IS the verdict. No separate detect / fail-job

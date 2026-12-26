@@ -18,6 +18,13 @@ inputs:
     description: Python to put on PATH (mise's pipx backend needs one)
     required: false
     default: '3.11'
+  tools:
+    description: >-
+      Scanners this job runs, space-separated (gitleaks, semgrep, trivy).
+      Each is installed at the version install-tool.sh pins, and a release
+      binary is checked against its SHA-256 first.
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -44,3 +51,13 @@ runs:
       if: ${{ hashFiles('cli/slopstopper/__init__.py') != '' }}
       shell: bash
       run: pip install -e ./cli
+
+    - name: Install the pinned scanners this job runs
+      # install-tool.sh, beside this file, is the one place a scanner's
+      # version and checksum are written. No workflow downloads a tool itself.
+      if: ${{ inputs.tools != '' }}
+      shell: bash
+      env:
+        SS_TOOLS: ${{ inputs.tools }}
+      # Unquoted on purpose: the input is a space-separated list.
+      run: bash "$GITHUB_ACTION_PATH/install-tool.sh" $SS_TOOLS

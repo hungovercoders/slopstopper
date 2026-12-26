@@ -15,7 +15,7 @@ The verdict lives in the check. Semgrep reports findings at ERROR, WARNING and I
 ## You will need
 
 - The demo repo from the [syllabus](https://slopstopper.dev/learn.html), with the CLI on PATH.
-- `semgrep` on PATH. `pip install semgrep` or `brew install semgrep`; the check's own workflow installs it with pip, and this course's CI does the same. The first run fetches rules from the registry, so it needs the network.
+- `semgrep` on PATH. `pip install semgrep` or `brew install semgrep`; the check's own workflow installs one pinned version with pip, and this course's CI installs the same one. The first run fetches rules from the registry, so it needs the network.
 
 ```sh
 semgrep --version
