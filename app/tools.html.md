@@ -93,7 +93,7 @@ Static analysis, a scan of the running site or API, dependency CVEs and licences
 
 LGPL-2.1
 
-Static analysis (SAST): scans your source for vulnerability patterns before it merges.
+Static analysis (SAST): scans your source for vulnerability patterns before it merges. The engine is LGPL-2.1; the registry rules it downloads at run time carry Semgrep's own rules licence, which the SAST doc covers.
 
 [The SAST check →](https://slopstopper.dev/docs/security/sast.html)
 

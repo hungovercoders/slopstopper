@@ -74,6 +74,13 @@ The SAST workflow:
 
 The check runs Semgrep with `--config=auto` (Semgrep picks rules from the languages it detects). The flag is set in `cli/slopstopper/checks/sast.py`, not in a task or workflow, and there is no `.slopstopper.yml` knob for it today. Tune individual rules with the inline `nosemgrep` suppressions above, or open an issue if you need a project-wide ruleset such as `p/owasp-top-ten`.
 
+### Licences
+
+Two licences are in play, and slopstopper redistributes neither the engine nor the rules.
+
+- **The engine** (Semgrep Community Edition) is LGPL-2.1. The check runs it as a separate program, so that licence reaches neither your code nor the CLI
+- **The rules** that `--config=auto` downloads from the Semgrep Registry are under the [Semgrep Rules License v1.0](https://semgrep.dev/legal/rules-license), Semgrep's own licence and not an open-source one. Each run fetches them from Semgrep to the machine that scans. Read its terms if you do more than scan your own code, for example redistributing the rules or running scans for other people as a service
+
 ### Failure threshold
 
 Semgrep reports findings at ERROR, WARNING and INFO severity. By default only ERROR fails the check; the rest are reported. `security.sast.fail_on` in `.slopstopper.yml` moves the line. Set it to `warning` and warnings block too; set it to `none` and the check reports without ever failing. The check's exit code is the verdict; the workflow no longer re-counts findings in a separate step.
