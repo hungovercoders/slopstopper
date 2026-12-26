@@ -4,6 +4,15 @@ All notable changes to **slopstopper-cli** are documented here. The format follo
 
 The release workflow (`.github/workflows/ss-release.yml`) reads the section matching the pushed tag and posts it as the GitHub Release notes. To cut a release: bump `version` in `cli/pyproject.toml` and `__version__` in `cli/slopstopper/__init__.py`, move the `## [Unreleased]` block down to a new `## [X.Y.Z] - YYYY-MM-DD`, push a `vX.Y.Z` tag.
 
+## [0.35.1](https://github.com/hungovercoders/slopstopper/compare/v0.35.0...v0.35.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **site:** make details codeblocks keyboard-focusable and play hero SVG once ([#715](https://github.com/hungovercoders/slopstopper/issues/715)) ([786592b](https://github.com/hungovercoders/slopstopper/commit/786592b56561500297bd27b954959273c8f455ab))
+* **site:** redraw the hero demo with a POSIX report path, and give every code-block region its own label ([#720](https://github.com/hungovercoders/slopstopper/issues/720)) ([8a63154](https://github.com/hungovercoders/slopstopper/commit/8a63154bd07cbe1a2d95fdcfb41af50e92875c54))
+* stop four checks passing what they did not check, and the installer exposing .claude/ ([#721](https://github.com/hungovercoders/slopstopper/issues/721)-[#725](https://github.com/hungovercoders/slopstopper/issues/725)) ([#730](https://github.com/hungovercoders/slopstopper/issues/730)) ([a1bd689](https://github.com/hungovercoders/slopstopper/commit/a1bd689ea61259c8637419fd019dac3692025da3))
+
 ## [0.35.0](https://github.com/hungovercoders/slopstopper/compare/v0.34.0...v0.35.0) (2026-12-25)
 
 
