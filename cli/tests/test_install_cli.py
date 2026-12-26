@@ -745,6 +745,84 @@ def test_a_hand_edited_gitignore_block_is_left_alone(tmp_path, hand_edited, mess
     assert (target / ".gitignore").read_text() == hand_edited
 
 
+# ── .claude/: the block must not un-ignore what the adopter ignored ──
+
+
+def _ignored(target: Path, path: str) -> bool:
+    return subprocess.run(["git", "check-ignore", "-q", "--no-index", path], cwd=target).returncode == 0
+
+
+def _claude_target(tmp_path: Path, gitignore: str) -> Path:
+    target = _make_minimal_target(tmp_path)
+    (target / ".gitignore").write_text(gitignore)
+    (target / ".claude").mkdir()
+    (target / ".claude/settings.local.json").write_text('{"env": {"TOKEN": "x"}}\n')
+    return target
+
+
+SKILL_FILE = ".claude/skills/slopstopper-install/SKILL.md"
+
+
+def test_an_ignored_claude_directory_stays_ignored(tmp_path):
+    """`.claude/` ignores the directory. The block used to answer with
+    `!.claude/`, which re-included everything in it: the next `git add -A`
+    committed Claude Code's local settings."""
+    target = _claude_target(tmp_path, ".claude/\n")
+    assert _ignored(target, ".claude/settings.local.json")
+    result = _run_install(target, args=["--no-hooks"])
+    assert result.returncode == 0, result.stdout
+    assert _ignored(target, ".claude/settings.local.json")
+    untracked = subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=target, capture_output=True, text=True).stdout
+    assert "settings.local.json" not in untracked
+    # The skills are hidden with it, and the installer says how to track them.
+    assert _ignored(target, SKILL_FILE)
+    assert "git ignores .claude/skills/ here (.gitignore:1:.claude/)" in result.stdout
+    assert "write `.claude/*` where .gitignore has `.claude/`" in result.stdout
+
+
+@pytest.mark.parametrize("contents_rule", [".claude/*\n", ".claude/**\n"])
+def test_ignored_claude_contents_keep_only_the_skills_tracked(tmp_path, contents_rule):
+    target = _claude_target(tmp_path, contents_rule)
+    result = _run_install(target, args=["--no-hooks"])
+    assert result.returncode == 0, result.stdout
+    assert _ignored(target, ".claude/settings.local.json")
+    assert not _ignored(target, SKILL_FILE)
+    assert not _ignored(target, ".claude/skills/slopstopper-triage/references/gotchas.md")
+    assert "git ignores" not in result.stdout
+
+
+def test_a_tracked_claude_directory_is_not_touched(tmp_path):
+    target = _claude_target(tmp_path, "dist/\n")
+    result = _run_install(target, args=["--no-hooks"])
+    assert not _ignored(target, ".claude/settings.local.json")
+    assert not _ignored(target, ".claude/commands/mine.md")
+    assert not _ignored(target, SKILL_FILE)
+    assert "git ignores" not in result.stdout
+
+
+def test_a_refresh_takes_the_directory_negation_out_of_an_old_block(tmp_path):
+    old_block = "# slopstopper begin\n**/.ss/reports/\n!.claude/\n!.claude/skills/\n!.claude/skills/**\n# slopstopper end\n"
+    target = _claude_target(tmp_path, ".claude/\n" + old_block)
+    assert not _ignored(target, ".claude/settings.local.json"), "sanity: the old block exposed it"
+    result = _run_install(target, args=["--no-hooks"])
+    assert "slopstopper block updated" in result.stdout
+    assert _ignored(target, ".claude/settings.local.json")
+    assert "!.claude/" not in (target / ".gitignore").read_text().splitlines()
+
+
+def test_local_settings_that_were_already_committed_are_named(tmp_path):
+    target = _claude_target(tmp_path, "dist/\n")
+    subprocess.run(["git", "add", ".claude/settings.local.json"], cwd=target, check=True)
+    result = _run_install(target, args=["--no-hooks"])
+    assert ".claude/settings.local.json is tracked by git" in result.stdout
+    assert "git rm --cached .claude/settings.local.json" in result.stdout
+
+
+def test_untracked_local_settings_raise_no_warning(tmp_path):
+    result = _run_install(_claude_target(tmp_path, "dist/\n"), args=["--no-hooks"])
+    assert "is tracked by git" not in result.stdout
+
+
 # ── skills ───────────────────────────────────────────────────────
 
 
