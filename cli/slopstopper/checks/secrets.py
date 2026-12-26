@@ -30,16 +30,25 @@ A report that cannot be read or parsed is scrubbed and replaced by one
 sentinel finding, and the check exits 1: gitleaks ran and wrote
 something, which may have been a secret, so it is treated as one and a
 tracking issue is opened rather than the run shrugged off. No report at
-all means gitleaks never got as far as writing one (not a git repo, a bad
-ref, killed): that is exit 2. The previous run's report is removed before
-every scan, so it can never stand in for this one.
+all means gitleaks never got as far as writing one (a bad ref, killed):
+that is exit 2. The previous run's report is removed before every scan,
+so it can never stand in for this one.
+
+An empty report is only a clean scan when gitleaks had history to read
+and read all of it. `gitleaks detect` scans commits: in a directory that
+is not a git repository, or a repository before its first commit, it logs
+`0 commits scanned`, writes `[]` and exits 0. A scan it could not finish
+also writes its report and exits 1 with nothing in it. Both are exit 2
+here: the check asks git for a commit before it scans, and an empty
+report from a gitleaks that exited non-zero is not read as clean.
 
 Exit codes:
   0: no secrets detected
   1: one or more secrets detected, or gitleaks' report could not be read
       (counted as a finding, as described above). The check itself is the gate
   2: gitleaks is not installed, arguments were passed (this check takes
-      none), or gitleaks wrote no report, so the scan did not run
+      none), there is no commit to scan, or gitleaks wrote no report or
+      ended a scan early with nothing found, so the scan did not run
 """
 
 from __future__ import annotations
@@ -84,17 +93,29 @@ def _gitleaks_available() -> bool:
     return shutil.which("gitleaks") is not None
 
 
-def _run_gitleaks() -> None:
-    """Invoke `gitleaks detect --source=. ...`.
+def _has_commit() -> bool:
+    """Whether HEAD names a commit, which is what gitleaks will read."""
+    if shutil.which("git") is None:
+        return False
+    done = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+        capture_output=True,
+        check=False,
+    )
+    return done.returncode == 0
 
-    gitleaks exits 1 both for findings and for a fatal error, so its exit
-    code can't tell them apart; the report is the signal. The previous
-    run's report is removed first, so "no report" really means this scan
-    wrote none.
+
+def _run_gitleaks() -> int:
+    """Invoke `gitleaks detect --source=. ...` and return its exit code.
+
+    gitleaks exits 1 both for findings and for a scan it could not finish,
+    so its exit code alone can't tell them apart; the report is read with
+    it. The previous run's report is removed first, so "no report" really
+    means this scan wrote none.
     """
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     REPORT_JSON.unlink(missing_ok=True)
-    subprocess.run(
+    done = subprocess.run(
         [
             "gitleaks", "detect",
             "--source=.",
@@ -106,6 +127,7 @@ def _run_gitleaks() -> None:
         ],
         check=False,
     )
+    return done.returncode
 
 
 # Keys in gitleaks' native finding schema that carry the credential itself
@@ -234,8 +256,17 @@ def run(args: list[str] | None = None) -> int:
         output.error(_INSTALL_HELP)
         return 2
 
+    if not _has_commit():
+        return scan_incomplete(
+            REPORT_DIR, REPORT_MD, "Secrets Detection Report",
+            "There is no commit to scan. gitleaks reads git history, so a directory that "
+            "is not a git repository, or a repository before its first commit, gives it "
+            "nothing to read and it reports no leaks whatever the files hold. Commit, then "
+            "run the check again.",
+        )
+
     output.status("🔑", "Running secrets detection…")
-    _run_gitleaks()
+    exit_code = _run_gitleaks()
     findings = _read_findings()
     if findings is None:
         return scan_incomplete(
@@ -243,6 +274,13 @@ def run(args: list[str] | None = None) -> int:
             f"gitleaks wrote no report at `{REPORT_JSON}`. This usually means the directory is "
             "not a git repository, the clone is too shallow for the history it was asked "
             "to scan, or the process was killed. The scan is treated as not run, not as clean.",
+        )
+    if not findings and exit_code != 0:
+        return scan_incomplete(
+            REPORT_DIR, REPORT_MD, "Secrets Detection Report",
+            f"gitleaks exited {exit_code} with an empty report. It exits 0 when it finds "
+            "nothing, so this is a scan it could not finish (it logs `partial scan` and the "
+            "git error above). The scan is treated as not run, not as clean.",
         )
     REPORT_MD.write_text(_build_md_report(findings))
 
