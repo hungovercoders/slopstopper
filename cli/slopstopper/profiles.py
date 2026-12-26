@@ -367,7 +367,7 @@ def _first_match(root: Path, patterns: tuple[str, ...]) -> str | None:
             # repo checked out at …/build/site is not build output.
             if set(relative.parts) & {"node_modules", ".git", "dist", "build", ".ss", "coverage"}:
                 continue
-            return str(relative)
+            return relative.as_posix()
     return None
 
 
