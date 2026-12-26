@@ -277,6 +277,17 @@ def test_pretty_urls_resolve_by_default(serve):
     assert _get(f"{base}/nope")[0] == 404
 
 
+def test_the_404_page_prints_the_path_as_text(serve):
+    """The path is the client's text. Written into the page unescaped, a
+    crafted link would run markup on the origin the developer is serving."""
+    base = serve()
+    status, headers, body = _get(f"{base}/%3Cimg%20src=x%20onerror=alert(1)%3E%22%27&amp")
+    page = body.decode()
+    assert status == 404 and headers["Content-Type"].startswith("text/html")
+    assert "<img" not in page
+    assert "<pre>/&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;amp</pre>" in page
+
+
 def test_html_handling_none_serves_only_the_file_the_url_names(serve):
     """What a host with no HTML handling does (this repo's own Worker):
     /features is a 404 there, so it must be one here."""

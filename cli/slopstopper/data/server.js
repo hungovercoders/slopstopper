@@ -255,6 +255,14 @@ const MIME = {
 };
 
 
+// The 404 page prints the path the client asked for. That path is the
+// client's text, so it is written as text: a tag in it must not become
+// markup in a page served from the developer's own origin.
+function escapeHtml(text) {
+	const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+	return String(text).replace(/[&<>"']/g, (char) => entities[char]);
+}
+
 function isFile(candidate) {
 	try {
 		return fs.statSync(candidate).isFile();
@@ -310,7 +318,7 @@ const server = http.createServer((req, res) => {
 	const target = found && found.file;
 	if (!target) {
 		res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', ...securityHeaders });
-		res.end(`<h1>404 Not Found</h1><pre>${urlPath}</pre>`);
+		res.end(`<h1>404 Not Found</h1><pre>${escapeHtml(urlPath)}</pre>`);
 		return;
 	}
 
@@ -370,4 +378,5 @@ module.exports = {
 	matchesPattern,
 	headersForPath,
 	resolveCandidate,
+	escapeHtml,
 };
