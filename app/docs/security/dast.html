@@ -11,6 +11,7 @@
     <meta name="author" content="SlopStopper">
     <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity: <link rel="canonical"> declares URL identity for SEO; it loads no subresource so SRI is structurally inapplicable -->
     <link rel="canonical" href="https://slopstopper.dev/docs/security/dast.html">
+    <link rel="alternate" type="text/markdown" href="dast.html.md">
 
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://slopstopper.dev/docs/security/dast.html">
@@ -76,6 +77,7 @@
 slopstopper serve &amp;
 # Run DAST scan against it
 task ss:security:dast -- http://localhost:8080</code></pre></div>
+<p>A localhost target counts as up when something is listening on its port, whatever its <code>/</code> answers, so an API with no root route scans. ZAP runs in a container, so the target is rewritten to the Docker host address with its path kept; a localhost <code>api.openapi.spec</code> URL is rewritten the same way.</p>
 <h3 id="what-you-get-automatically">What You Get Automatically</h3>
 <ul>
   <li>✅ PR comments with DAST findings report</li>
@@ -120,7 +122,7 @@ task ss:security:dast -- http://localhost:8080</code></pre></div>
     <tr><td><code>Taskfile.ss.yml</code> (<code>dast</code> task)</td><td>Local task runner shim → <code>slopstopper run security:dast</code></td></tr>
     <tr><td><code>cli/slopstopper/checks/dast.py</code></td><td>Check implementation (subprocess-invokes Docker + OWASP ZAP, renders MD report)</td></tr>
     <tr><td><code>cli/slopstopper/dast_gate.py</code></td><td>Pass/fail gate that filters <code>rules.tsv</code> IGNOREs and documented CSP exceptions from the blocker count, naming the entry behind each</td></tr>
-    <tr><td><code>.zap/rules.tsv</code></td><td>Per-alert (<code>10055-13</code>) or per-plugin (<code>10055</code>) IGNOREs, each with a <code># why</code>. ZAP is handed the plugin-id rows only; the gate applies both</td></tr>
+    <tr><td><code>.zap/rules.tsv</code></td><td>Per-alert (<code>10055-13</code>) or per-plugin (<code>10055</code>) IGNOREs, each with a <code># why</code>, site-wide or limited to a path by a fourth field. ZAP is handed the site-wide plugin-id rows only; the gate applies all of them</td></tr>
     <tr><td><code>docs/security/CSP_EXCEPTIONS.md</code></td><td>Single source of truth for per-path CSP relaxations (optional, as the gate handles absence)</td></tr>
     <tr><td><code>.gitignore</code></td><td>Excludes <code>.ss/reports/dast/</code></td></tr>
   </tbody>
@@ -134,6 +136,7 @@ task ss:security:dast -- http://localhost:8080</code></pre></div>
 <p>Medium and High (riskcode ≥ 2) block, and that cutoff is fixed in <code>cli/slopstopper/dast_gate.py</code>; there is no workflow line or <code>.slopstopper.yml</code> knob for it. To stop a specific Medium alert blocking, scope it rather than the threshold:</p>
 <ul>
   <li>Mark it <code>IGNORE</code> in <code>.zap/rules.tsv</code>, as a plugin id (<code>10055</code>, every alert that plugin raises) or an alert ref (<code>10055-13</code>, just that alert). Prefer the alert ref: plugin 10055 raises both "no frame-ancestors fallback" and "style-src unsafe-inline", and ignoring the plugin hides the second. The alert ref is in each alert's link at <a href="https://www.zaproxy.org/docs/alerts/" rel="noopener noreferrer">zaproxy.org/docs/alerts</a> and in the report's <code>alertRef</code> field.</li>
+  <li>When the alert is on a URL your host answers itself, limit the row to that path with a fourth field (see <a href="#urls-the-host-serves">URLs the host serves</a>). The alert keeps blocking everywhere else.</li>
   <li>For a CSP finding caused by a third-party embed, document the path in <a href="csp-exceptions.html"><code>CSP_EXCEPTIONS.md</code></a> (see below).</li>
 </ul>
 <p>The gate output names the entry behind every finding it swallowed.</p>
@@ -155,6 +158,11 @@ task ss:security:dast -- http://localhost:8080</code></pre></div>
 10020-1	IGNORE	# static host: X-Frame-Options can't be set without headers
 10055-13	IGNORE	# static host: frame-ancestors is ignored in a &lt;meta&gt; CSP</code></pre></div>
 <p>Every other CSP alert, <code>10055-6</code> (style-src unsafe-inline) included, keeps blocking. Point the CSP-exceptions drift check at the built pages with <code>headers.format: meta</code> and <code>headers.source: &lt;built HTML root&gt;</code>, so a page that relaxes the meta policy still has to be documented.</p>
+<h3 id="urls-the-host-serves">URLs the Host Serves</h3>
+<p>Some URLs under your domain are answered by the host or CDN before your site sees the request, so your headers are never on them. Cloudflare's <code>/cdn-cgi/</code> is the common case. The scan requests every path it finds in a page, including one the page only mentions in its text, so a docs page that names a path under <code>/cdn-cgi/</code> is enough for the scan to request it and report <strong>CSP Header Not Set</strong> on Cloudflare's answer. You cannot fix that, and a site-wide <code>10038-1</code> row would stop the scan noticing a missing policy on your own pages.</p>
+<p>Add a fourth tab-separated field, a path or glob, and the row applies there only:</p>
+<div class="codeblock codeblock--out" tabindex="0"><pre><code>10038-1	IGNORE	# Cloudflare answers /cdn-cgi/ itself, so the site's headers are never on it	/cdn-cgi/*</code></pre></div>
+<p>The gate reports each finding as accepted by <code>10038-1 on /cdn-cgi/*</code> and still blocks the same alert on any other path. Take the path from the report, not from memory: the scan requests what it read, punctuation included, so a path can end in a comma. <code>*</code> matches across <code>/</code>, so <code>/cdn-cgi/*</code> is every URL under that prefix.</p>
 <h3 id="disable-dast-checking">Disable DAST Checking</h3>
 <p>List <code>ss-security-dast-check.yml</code> under <code>workflows.disabled</code> in <code>.slopstopper.yml</code> and re-run <code>install.sh</code>, which removes the workflow and keeps it out on every refresh.</p>
 <h2 id="scanning-an-api-zap-openapi-mode">Scanning an API (ZAP OpenAPI mode)</h2>
@@ -200,7 +208,7 @@ task ss:security:dast -- https://api-preview.example.com --spec openapi.yaml</co
     </main>
     <footer>
         <p>SlopStopper is open source. <a href="https://github.com/hungovercoders/slopstopper" rel="noopener noreferrer">View the repository on GitHub</a>.</p>
-        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics. No cookies, no tracking scripts, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
+        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics and measures page views and load times with its Web Analytics. No cookies, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
     </footer>
     <script src="../../copy.js" defer></script>
 </body>

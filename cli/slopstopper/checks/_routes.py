@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from urllib.parse import unquote
 
 # Tokens are estimated as chars/4. That is coarse, but stable,
 # dependency-free and far closer to what a tokenizer charges for link-heavy markdown
@@ -160,6 +161,34 @@ def _strip_comments(text: str) -> tuple[list[str], list[int]]:
     return [(line.splitlines() or [""])[0] for line in lines], origin
 
 
+def fence_step(fence: str | None, line: str) -> tuple[str | None, bool]:
+    """(the open fence after this line, whether the line is a fence).
+
+    A block opened with four backticks closes on four or more of the same
+    character with nothing after them, so a three-backtick example inside
+    it is content, not the end of the block.
+    """
+    m = _FENCE_RE.match(line)
+    if not m:
+        return fence, False
+    run = m.group(1)
+    if fence is None:
+        return run, True
+    closes = run[0] == fence[0] and len(run) >= len(fence) and not line.strip()[len(run):].strip()
+    return (None, True) if closes else (fence, False)
+
+
+def mask_fenced(text: str) -> str:
+    """`text` with every fenced code block emptied, line count kept, so a
+    link inside a code sample is not read as a link and line numbers hold."""
+    out: list[str] = []
+    fence: str | None = None
+    for line in text.split("\n"):
+        fence, delimiter = fence_step(fence, line)
+        out.append("" if delimiter or fence else line)
+    return "\n".join(out)
+
+
 def numbered_logical_lines(text: str) -> list[tuple[int, str]]:
     """`logical_lines`, each paired with the 1-based source line it starts on."""
     joiner = _Joiner()
@@ -168,9 +197,8 @@ def numbered_logical_lines(text: str) -> list[tuple[int, str]]:
     is_row = _table_row_flags(lines)
     for line, row, lineno in zip(lines, is_row, origin):
         stripped = line.strip()
-        opener = _FENCE_RE.match(line)
-        if opener and (fence is None or stripped.startswith(fence)):
-            fence = None if fence else opener.group(1)[0] * 3
+        fence, delimiter = fence_step(fence, line)
+        if delimiter:
             joiner.blank()  # a fence is a block boundary either way
         elif fence:
             continue
@@ -209,6 +237,41 @@ def read_markdown(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
+_IMPORT_RE = re.compile(r"(?:^|(?<=[\s(]))@((?:\.{1,2}/)*[A-Za-z0-9_][\w./-]*)")
+_CODE_SPAN_RE = re.compile(r"`[^`\n]*`")
+MAX_IMPORT_DEPTH = 5
+
+
+def imported_files(source: Path, _depth: int = 1, _seen: set[Path] | None = None) -> list[Path]:
+    """The files `source` pulls in with `@path` lines, and the files those
+    pull in, as agents that expand the directive load them: relative to
+    the importing file, outside code spans and fenced blocks, up to five
+    hops deep, each file once. An `@name` that is not a file on disk
+    (`@types/node`, a handle) is not an import, and an import from the
+    home directory (`@~/…`) is not counted: it is one person's file, so
+    the verdict would differ between machines.
+    """
+    seen = _seen if _seen is not None else {source.resolve()}
+    try:
+        text = _CODE_SPAN_RE.sub("", mask_fenced(read_markdown(source)))
+    except OSError:
+        return []
+    found: list[Path] = []
+    for m in _IMPORT_RE.finditer(text):
+        raw = m.group(1).rstrip(".,;:")
+        try:
+            resolved = (source.parent / raw).resolve()
+        except (OSError, ValueError):
+            continue
+        if resolved in seen or not resolved.is_file():
+            continue
+        seen.add(resolved)
+        found.append(resolved)
+        if _depth < MAX_IMPORT_DEPTH:
+            found += imported_files(resolved, _depth + 1, seen)
+    return found
+
+
 def reference_definitions(text: str) -> dict[str, str]:
     """`[label]: target` definitions, keyed by lower-cased label."""
     refs: dict[str, str] = {}
@@ -221,14 +284,15 @@ def reference_definitions(text: str) -> dict[str, str]:
 
 def _is_doc_target(target: str) -> bool:
     bare = target.split("#", 1)[0].split("?", 1)[0]
-    return bare.endswith(".md") and not target.startswith(("http://", "https://", "mailto:", "/"))
+    return bare.endswith(".md") and not target.startswith(("http://", "https://", "mailto:", "//"))
 
 
 def link_spans(line: str, refs: dict[str, str] | None = None) -> list[tuple[int, str]]:
     """`(position, target)` for every `.md` link on one logical line.
 
     Inline `[t](x.md)`, reference `[t][ref]` / `[ref][]` resolved through
-    `refs`, and HTML `href="x.md"`. URLs and absolute paths are not docs.
+    `refs`, and HTML `href="x.md"`. URLs are not docs; a `/`-rooted path
+    is one, read from the repo root as GitHub renders it.
     """
     spans: list[tuple[int, str]] = []
     for m in _INLINE_LINK_RE.finditer(line):
@@ -283,7 +347,13 @@ def is_explicit_route(line: str, refs: dict[str, str] | None = None) -> bool:
 
 
 def resolve(source: Path, target: str) -> Path | None:
+    """Where a link target points: beside `source`, or from the repo root
+    (the working directory) when it starts with `/`. Percent-encoding is
+    decoded, so `my%20doc.md` is `my doc.md`."""
+    target = unquote(target)
     try:
+        if target.startswith("/"):
+            return (Path.cwd() / target.lstrip("/")).resolve()
         return (source.parent / target).resolve()
     except (OSError, ValueError):
         return None

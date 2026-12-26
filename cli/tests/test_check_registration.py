@@ -55,6 +55,7 @@ DOC_HEADINGS: dict[str, str] = {
     "hygiene:openapi": "OpenAPI Drift",
     "hygiene:privacy": "Privacy Statement",
     "reliability:accessibility": "Accessibility",
+    "reliability:agent-markdown": "Markdown for Agents",
     "reliability:api-health": "API Health",
     "reliability:api-latency": "API Latency",
     "reliability:broken-links": "Broken Link",
@@ -215,10 +216,10 @@ def test_check_is_documented_under_its_category(check):
 # PROSE_SITES below is that list, and the count test reads each file so a
 # stale number fails here rather than surviving in a playbook.
 
-EXPECTED_CHECKS = 28
+EXPECTED_CHECKS = 29
 # every ss-*.yml except ss-release.yml and ss-cloudflare-deployed.yml,
 # which the installer adds only to a repo with Cloudflare config
-EXPECTED_INSTALLED_WORKFLOWS = 31
+EXPECTED_INSTALLED_WORKFLOWS = 32
 
 # Files that quote the counts, and the numbers each may pair with the word
 # "check(s)" / "workflow(s)". A number outside the set is drift.
@@ -227,16 +228,16 @@ EXPECTED_INSTALLED_WORKFLOWS = 31
 # `ui` holds back the API checks until the repo shows one, so the install
 # skill quotes two numbers for it: the full set and what a no-API repo gets.
 UI_CHECKS_WITHOUT_API = EXPECTED_CHECKS - len(profiles.without_api("ui"))
-_SKILL_COUNTS = {"checks": {28, 18, 11, UI_CHECKS_WITHOUT_API}, "workflows": {31}}
+_SKILL_COUNTS = {"checks": {29, 18, 11, UI_CHECKS_WITHOUT_API}, "workflows": {32}}
 PROSE_SITES = {
     **{
         str(p.relative_to(REPO_ROOT)): _SKILL_COUNTS
         for p in sorted((REPO_ROOT / ".claude/skills").glob("slopstopper-*/**/*.md"))
     },
-    "app/tools.html": {"checks": {28}, "workflows": {31}},
-    # 26: the worked example reads "2 of 28 checks failed … The other 26 checks".
-    "docs/architecture/PR_FEEDBACK.md": {"checks": {28, 26}, "workflows": {28}},
-    ".slopstopper.yml": {"checks": {28}, "workflows": set()},
+    "app/tools.html": {"checks": {29}, "workflows": {32}},
+    # 27: the worked example reads "2 of 29 checks failed … The other 27 checks".
+    "docs/architecture/PR_FEEDBACK.md": {"checks": {29, 27}, "workflows": {29}},
+    ".slopstopper.yml": {"checks": {29}, "workflows": set()},
 }
 # "24 checks", "27 new `ss-*.yml` workflows", "~21 GitHub Actions workflows":
 # a number, at most one qualifier, then the noun. Nothing looser, or
@@ -281,7 +282,7 @@ def test_prose_quotes_the_current_counts(site):
 
 @pytest.mark.parametrize(
     "profile,expected",
-    [("ui", 28), ("api", 18), ("library", 11)],
+    [("ui", 29), ("api", 18), ("library", 11)],
 )
 def test_the_per_profile_check_count(profile, expected):
     """The install skill's shape table quotes these three numbers."""
@@ -291,7 +292,7 @@ def test_the_per_profile_check_count(profile, expected):
 
 
 def test_the_ui_count_without_an_api():
-    """The install skill says a `ui` repo with no API gets 24 checks (#460)."""
+    """The install skill says a `ui` repo with no API gets 25 checks (#460)."""
     held = set(profiles.without_api("ui"))
     assert held <= _installed_workflows(), "ui holds back a workflow that doesn't exist"
-    assert UI_CHECKS_WITHOUT_API == 24
+    assert UI_CHECKS_WITHOUT_API == 25

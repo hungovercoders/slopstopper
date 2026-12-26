@@ -27,7 +27,9 @@ import { test, expect, type Page } from '@playwright/test';
  * `slopstopper templates eject tests/e2e.spec.ts`, then edit `.ss/tests/e2e.spec.ts`.
  *
  * Configuration:
- *   E2E_TEST_URL   base URL (falls back to SMOKE_TEST_URL / BASE_URL / localhost:8080)
+ *   E2E_TEST_URL   base URL. The CLI sets it and requires a URL; the SMOKE_TEST_URL /
+ *                  BASE_URL / localhost:8080 fallbacks below apply only when Playwright
+ *                  runs this spec directly
  *   E2E_PAGES      comma-separated start paths, default '/'
  *   E2E_MAX_LINKS  nav links followed per start path, default 25
  *
@@ -42,7 +44,7 @@ const targetUrl =
   process.env.BASE_URL ||
   'http://localhost:8080';
 
-const startPaths = (process.env.E2E_PAGES ?? '/')
+const startPaths = (process.env.E2E_PAGES || '/')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
@@ -117,7 +119,10 @@ function navLink(page: Page, href: string) {
  * follow them in place, and a site that has them is not broken.
  */
 async function navTargets(page: Page): Promise<string[]> {
-  const root = pageUrl('/');
+  // The base may redirect to another origin (http to https, apex to www);
+  // the site is then wherever the browser landed.
+  const configuredRoot = pageUrl('/');
+  const root = configuredRoot.replace(new URL(configuredRoot).origin, new URL(page.url()).origin);
   const hrefs = await primaryNav(page).locator('a[href]').evaluateAll((anchors) =>
     anchors.flatMap((el) => {
       const a = el as HTMLAnchorElement;
@@ -152,6 +157,13 @@ test.describe('E2E Journeys', () => {
     test(`${start}: primary navigation round trip`, async ({ page }) => {
       const errors: Error[] = [];
       page.on('pageerror', (e) => errors.push(e));
+      // The status of the last top-level navigation, so a link whose
+      // destination answers 404 with a styled error page (a heading and
+      // the nav, like any custom 404.html) is not taken for a page.
+      let navStatus: number | null = null;
+      page.on('response', (r) => {
+        if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) navStatus = r.status();
+      });
 
       await openStart(page, start);
       const targets = await navTargets(page);
@@ -165,10 +177,14 @@ test.describe('E2E Journeys', () => {
 
         // click() waits for a navigation it starts to commit; a link to the
         // current page may not navigate at all, which is fine.
+        navStatus = null;
         await link.click();
         await page.waitForLoadState('domcontentloaded');
 
         expect(landedOn(page, href, from), `${href}: should land on that page, got ${page.url()}`).toBe(true);
+        if (navStatus !== null) {
+          expect(navStatus, `${href}: destination should answer 2xx/3xx, got ${navStatus}`).toBeLessThan(400);
+        }
         await expect(page.locator('h1').first(), `${href}: page should have a heading`).toBeVisible();
         expect(await page.locator('nav a[href]').count(), `${href}: primary navigation should still be present`)
           .toBeGreaterThan(0);

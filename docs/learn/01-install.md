@@ -29,7 +29,7 @@ command people, agents and CI all run.
 
 A **profile** names the repo's shape and switches off the checks that
 shape has no use for: `ui` (a site, every check), `api` (no pages to
-render, so the nine browser checks and the privacy statement are
+render, so the ten browser checks and the privacy statement are
 dropped), `library` (nothing deployed, so everything that needs a URL
 goes). The installer only ever
 subtracts, and `workflows.enabled` takes one check back. Lesson 19 goes
@@ -60,7 +60,7 @@ slopstopper install --profile ui --no-topic | grep -v '^ ' | grep -E 'installed|
 ✅ Taskfile.yml installed
 ℹ️  .slopstopper.yml: profile already 'ui'
 ✅ slopstopper-cli <this CLI's version> pinned in mise.toml
-✅ 28 workflow(s) installed, 0 refreshed, 0 previously-deleted skipped
+✅ 29 workflow(s) installed, 0 refreshed, 0 previously-deleted skipped
 ✅ composite actions refreshed under .github/actions/ (ss-playwright, ss-resolve-url, ss-setup)
 ℹ️  profile 'ui': 4 workflow(s) not installed for this repo shape (0 removed from a previous install)
 ✅ Added devDependencies: markdownlint-cli
@@ -282,9 +282,9 @@ slopstopper profile show
 git checkout .gitignore .slopstopper.yml package.json && git clean -fdq && git config --unset core.hooksPath
 ```
 
-The installer line reads `15 workflow(s) installed` and `17 workflow(s)
-not installed`, and `profile show` lists those seventeen with the reason
-`(profile)`: the nine
+The installer line reads `15 workflow(s) installed` and `18 workflow(s)
+not installed`, and `profile show` lists those eighteen with the reason
+`(profile)`: the ten
 browser checks, DAST, the HTTPS redirect check, CSP exceptions, the
 privacy statement and the four API checks, which is everything that needs a URL or a served page. What
 remains is the static layer: SAST, secrets, dependency CVEs, review and

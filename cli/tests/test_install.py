@@ -239,6 +239,18 @@ def test_plain_refresh_leaves_pin_untouched(tmp_path):
     assert "PyPI latest is 2.0.0" in second.stdout
 
 
+def test_a_commented_out_pin_does_not_move_the_real_one(tmp_path):
+    """A plain run never moves the pin. The reader used to take the first
+    line that mentioned the tool, comment or not, and write that back."""
+    target = _make_minimal_target(tmp_path)
+    (target / "mise.toml").write_text(
+        '[tools]\n# "pipx:slopstopper-cli" = "0.20.0"  # old\n"pipx:slopstopper-cli" = "0.25.0"\n'
+    )
+    result = _run_install(target)
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+    assert '\n"pipx:slopstopper-cli" = "0.25.0"\n' in (target / "mise.toml").read_text()
+
+
 def test_upgrade_cli_flag_bumps_pin_to_latest(tmp_path):
     target = _make_minimal_target(tmp_path)
     assert _run_install(target, args=["--cli-version", "0.5.0"]).returncode == 0
@@ -522,3 +534,20 @@ def test_the_starter_describes_the_ui_api_holdback():
     assert "ship inert" not in starter
     assert "re-run" in starter and "format: meta" in starter
 
+
+
+def test_a_flag_install_sh_does_not_know_goes_to_the_cli_not_the_target(tmp_path):
+    """`--only skills` used to end "Target directory does not exist: --only"."""
+    target = _make_minimal_target(tmp_path)
+    result = _run_install(target, args=["--only", "skills"])
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+    assert (target / ".claude/skills/slopstopper-install/SKILL.md").is_file()
+    assert not (target / "Taskfile.ss.yml").exists()
+
+
+def test_a_mistyped_flag_is_rejected_by_name(tmp_path):
+    target = _make_minimal_target(tmp_path)
+    result = _run_install(target, args=["--no-such-flag"])
+    assert result.returncode != 0
+    assert "--no-such-flag" in result.stdout + result.stderr
+    assert "Target directory does not exist" not in result.stdout + result.stderr

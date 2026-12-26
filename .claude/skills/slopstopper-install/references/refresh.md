@@ -87,7 +87,7 @@ Surfaces worth checking explicitly:
 - **`reliability.cwv.public_report`** (default `false`). Reports stay in `.ss/reports/cwv/lighthouse/` and the workflow artifact. `true` uploads the full Lighthouse report, screenshots and page content included, to Google's temporary public storage: only for a public site whose team wants the shareable link, never for a private repo or an authenticated preview.
 - **`reliability.sitemap.llms_ignore_paths`**, globs left out of the llms.txt cross-check only (`/tags/*`, `/page/*`). The report collapses five or more gaps under one section into a single note that names this knob; `ignore_paths` also drops the paths from the crawl and the sitemap diff, so use it only for paths the sitemap should not cover either.
 - **`reliability.workers`**, how many pages the four Playwright checks open at once (a count or `50%`). Unset is one per core in CI, so a refresh onto this default makes smoke, e2e, accessibility and broken-links several times faster with no change. Set `1` only if the first run after the refresh shows the audited site rate-limiting or challenging parallel requests.
-- **Two repository variables**, which no schema diff shows because they are not in `.slopstopper.yml`: `SLOPSTOPPER_CHECKS_ON_DEPLOY` (skip the push-to-`main` run of the URL-driven checks where a deploy already runs them) and `SLOPSTOPPER_TIMEOUT_MINUTES` (raise each check job's 30-minute limit). `references/configure.md` "Trim what CI spends" says when each is right; offer the first on a repo whose deploys trigger the checks.
+- **Three repository variables**, which no schema diff shows because they are not in `.slopstopper.yml`: `SLOPSTOPPER_CHECKS_ON_DEPLOY` (skip the push-to-`main` run of the URL-driven checks where a deploy already runs them), `SLOPSTOPPER_TIMEOUT_MINUTES` (raise each check job's 30-minute limit) and `SLOPSTOPPER_RUNNER` (the runner image, for the weeks after `ubuntu-latest` moves). A hand-edited `runs-on:` an earlier refresh kept wiping becomes that variable. `references/configure.md` "Trim what CI spends" says when each is right; offer the first on a repo whose deploys trigger the checks.
 - **The workflow-failure tracker** closes a recovered workflow's `❌ Workflow Failure:` issue in a daily sweep. An issue still open the morning after a green run is a finding (`slopstopper-triage` has the row); one open for a few hours is not.
 - **`reliability.coverage.cross_cutting_paths`**, escalation triggers for `changed` mode. If a PR-only audit skipped pages that should have been included, this is the lever.
 
@@ -107,6 +107,22 @@ Two surfaces to scan after a refresh:
 If anything looks unfamiliar, check `Taskfile.ss.yml` for the `desc:` and `summary:` (each shim documents the env vars it forwards). New checks are usually surfaced as part of a new workflow. If a new workflow landed in the diff above, you'll see the matching task here regardless, since `Taskfile.ss.yml` is refreshed wholesale.
 
 If new workflows did land and you want the README badges refreshed to match, re-run `slopstopper badges` and replace the existing Pipeline status block in `README.md`.
+
+### Re-apply the ruleset, if the repo has one
+
+```bash
+ls .github/rulesets/slopstopper.json 2>/dev/null && slopstopper ruleset --check
+```
+
+No file: the repo never made the checks required. Skip this, and offer it at Step 8 if the user has not been asked before.
+
+A file: the repo's ruleset requires the installed checks by name, and a refresh can add, remove or rename one. The installer has already rewritten the file when the list changed (it prints `.github/rulesets/slopstopper.json was rewritten`), but **the ruleset on GitHub still has the old list**. A check that no longer exists stays required there, and every pull request, this refresh's included, waits on it for ever as "Expected — Waiting for status to be reported". So, in this order:
+
+1. Show the user what changed: `git diff .github/rulesets/slopstopper.json` (the `+`/`-` contexts are the checks gained and lost).
+2. Commit the file with the refresh.
+3. Ask before applying, then `slopstopper ruleset --apply` (admin rights; it sends only the list of checks, so a bypass or enforcement set in GitHub's settings stays). A user without admin rights imports the file again under Settings → Rules → Rulesets, or asks someone who has them.
+
+A newly required check blocks the refresh pull request until it is green, which is the point; a check that was *removed* blocks it until step 3 is done, so do step 3 before expecting the pull request to merge.
 
 ### Clean up redundant artefacts
 

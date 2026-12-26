@@ -158,6 +158,29 @@ def _headline(status: str, label: str, failures: list[str]) -> str:
     return f"### {icon} {label}: {'has alerts' if status == 'warn' else 'failed'}"
 
 
+# GitHub rejects a comment or issue body over 65,536 characters, and
+# nothing is posted. The report is cut short of that, leaving room for the
+# headline, the failing items and the footer.
+MAX_REPORT_CHARS = 60_000
+
+
+def fit_report(report_md: str, limit: int = MAX_REPORT_CHARS) -> str:
+    """The report, cut at a line end if it is over `limit`, with any code
+    fence or <details> the cut left open closed again, and a line saying
+    where the rest is."""
+    if len(report_md) <= limit:
+        return report_md
+    kept = report_md[:limit]
+    kept = kept[: kept.rfind("\n") + 1] or kept + "\n"
+    if kept.count("```") % 2:
+        kept += "```\n"
+    kept += "</details>\n" * max(0, kept.count("<details") - kept.count("</details>"))
+    return (
+        f"{kept}\n_The report is {len(report_md):,} characters, more than GitHub accepts in one "
+        "comment, so it stops here. The full report is in the run's artifacts._\n"
+    )
+
+
 def build_body(
     check_name: str,
     report_md: str,
@@ -185,7 +208,7 @@ def build_body(
         [
             f"<details><summary>{summary_label}</summary>",
             "",
-            _demote_headings(report_md).rstrip(),
+            fit_report(_demote_headings(report_md)).rstrip(),
             "",
             "</details>",
             "",

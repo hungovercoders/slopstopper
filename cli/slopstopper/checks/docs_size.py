@@ -83,7 +83,7 @@ def _compute_stats(files_with_size: list[tuple[Path, int]]) -> dict[str, int]:
 
 def _format_largest(files_with_size: list[tuple[Path, int]]) -> str:
     top5 = sorted(files_with_size, key=lambda fs: fs[1], reverse=True)[:5]
-    return "\n".join(f"{p} ({size // 1024} KB)" for p, size in top5)
+    return "\n".join(f"{p.as_posix()} ({size // 1024} KB)" for p, size in top5)
 
 
 def _compute_alerts(

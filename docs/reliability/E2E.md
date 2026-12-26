@@ -63,7 +63,7 @@ e2e:
 
 | Variable | Default | Description |
 |---|---|---|
-| `E2E_TEST_URL` | *(falls back to `SMOKE_TEST_URL` / `BASE_URL` / `localhost:8080`)* | Base URL to walk |
+| `E2E_TEST_URL` | *(none; required unless the URL is passed as an argument)* | Base URL to walk |
 | `E2E_PAGES` | `pages.e2e`, else `/` | Comma-separated start paths. In CI the workflow sets it from `slopstopper discover e2e`, so `reliability.coverage.*` (sitemap or changed files) applies here as to the other page-walking checks |
 | `E2E_MAX_LINKS` | `e2e.max_links`, else `25` | Nav links followed per start path; also caps the `<details>` toggled |
 

@@ -53,7 +53,7 @@ jobs:
       (github.event_name != 'deployment_status' ||
        github.event.deployment_status.state == 'success') &&
       (github.event_name != 'push' || vars.SLOPSTOPPER_CHECKS_ON_DEPLOY != 'true')
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SLOPSTOPPER_RUNNER || 'ubuntu-latest' }}
     # A hung job is stopped here, not at GitHub's six-hour limit. Raise it
     # for a suite that needs longer with the repository variable
     # SLOPSTOPPER_TIMEOUT_MINUTES, which a refresh never touches.
@@ -136,8 +136,10 @@ jobs:
           echo "BROKEN_LINKS_PAGES=$PAGES" >> "$GITHUB_ENV"
 
       - name: Run broken-link checks
+        # BROKEN_LINKS_PAGES is in the job's environment when the step
+        # above ran. Naming it here would set it to "" when that step was
+        # skipped (a deployed URL), which the spec read as no pages.
         env:
-          BROKEN_LINKS_PAGES: ${{ env.BROKEN_LINKS_PAGES }}
           TARGET_URL: ${{ steps.url.outputs.url }}
         id: links
         run: task ss:reliability:broken-links -- "$TARGET_URL" --ci

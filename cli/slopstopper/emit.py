@@ -55,13 +55,16 @@ instead.
 from __future__ import annotations
 
 import json
+import re
 import os
 import shutil
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 from slopstopper import comment as comment_mod
+from slopstopper.checks._contract import EXIT_CANNOT_RUN
 
 
 def _gh_available() -> bool:
@@ -144,14 +147,20 @@ def _gh(*args: str, capture: bool = False) -> subprocess.CompletedProcess[str]:
 
 
 def _list_pr_comments(repo: str, pr: int) -> list[dict]:
-    result = _gh("api", f"repos/{repo}/issues/{pr}/comments", capture=True)
+    result = _gh("api", "--paginate", "--slurp", f"repos/{repo}/issues/{pr}/comments", capture=True)
     if result.returncode != 0:
         return []
     try:
-        data = json.loads(result.stdout)
+        pages = json.loads(result.stdout)
     except json.JSONDecodeError:
         return []
-    return data if isinstance(data, list) else []
+    if not isinstance(pages, list):
+        return []
+    return [
+        comment
+        for page in pages if isinstance(page, list)
+        for comment in page if isinstance(comment, dict)
+    ]
 
 
 def _find_existing_pr_comment(
@@ -243,11 +252,11 @@ def emit_pr_comment(
     """
     if not _gh_available():
         print("❌ gh CLI is not available, and --target pr-comment needs it", file=sys.stderr)
-        return 1
+        return EXIT_CANNOT_RUN
 
     context = _pr_context()
     if context is None:
-        return 1
+        return EXIT_CANNOT_RUN
     repo, pr = context
     marker = comment_mod.CHECK_MARKER.format(name=check_name or "")
 
@@ -256,7 +265,7 @@ def emit_pr_comment(
 
     if not report_path.exists():
         print(f"❌ Report not found at {report_path}", file=sys.stderr)
-        return 1
+        return EXIT_CANNOT_RUN
 
     body = comment_mod.build_body(
         check_name or "",
@@ -279,11 +288,58 @@ def emit_pr_comment(
 # ── aggregate PR summary ─────────────────────────────────────────
 
 
+def _open_pr_numbers(endpoint: str, head_sha: str) -> list[int]:
+    """The open pull requests an endpoint lists whose head is `head_sha`."""
+    result = _gh("api", endpoint, capture=True)
+    if result.returncode != 0:
+        return []
+    try:
+        pulls = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return []
+    numbers = []
+    for pull in pulls if isinstance(pulls, list) else []:
+        if not isinstance(pull, dict) or pull.get("state") != "open":
+            continue
+        head = pull.get("head")
+        if isinstance(head, dict) and head.get("sha") == head_sha and isinstance(pull.get("number"), int):
+            numbers.append(pull["number"])
+    return numbers
+
+
+def _pr_for_run(repo: str, run: dict) -> int | None:
+    """The open pull request a finished run belongs to, from its head commit.
+
+    GitHub leaves `workflow_run.pull_requests` empty for a pull request
+    from a fork, and a run dispatched on a PR's branch (the preview checks
+    `ss-cloudflare-deployed.yml` starts) need not carry it either. The
+    commit's own pull requests are asked for first; a fork's head is not
+    a commit of this repo, so the branch is looked up by its owner too.
+    """
+    head_sha = run.get("head_sha")
+    if not head_sha:
+        return None
+    endpoints = [f"repos/{repo}/commits/{head_sha}/pulls"]
+    head_repo = run.get("head_repository")
+    owner = head_repo.get("owner") if isinstance(head_repo, dict) else None
+    login = owner.get("login") if isinstance(owner, dict) else None
+    branch = run.get("head_branch")
+    if login and branch:
+        head = urllib.parse.quote(f"{login}:{branch}", safe="")
+        endpoints.append(f"repos/{repo}/pulls?state=open&head={head}")
+    for endpoint in endpoints:
+        numbers = _open_pr_numbers(endpoint, str(head_sha))
+        if numbers:
+            return numbers[0]
+    return None
+
+
 def _summary_pr_context() -> tuple[str, int, str | None] | None:
     """(repo, pr, head_sha) for the summary, across event types.
 
     A `workflow_run` payload carries the PR list and head sha of the run
     that just finished; a `pull_request` payload carries them directly.
+    Where the list is empty the PR is found from the run's head commit.
     """
     repo = _repo_slug()
     if not repo:
@@ -299,6 +355,8 @@ def _summary_pr_context() -> tuple[str, int, str | None] | None:
             number = prs[0].get("number")
             if isinstance(number, int):
                 pr = number
+        if pr is None and _gh_available():
+            pr = _pr_for_run(repo, run)
     if pr is None:
         print(
             "ℹ️  No pull request associated with this event, so nothing to summarise",
@@ -344,7 +402,7 @@ def emit_pr_summary() -> int:
     """
     if not _gh_available():
         print("❌ gh CLI is not available, and the PR summary needs it", file=sys.stderr)
-        return 1
+        return EXIT_CANNOT_RUN
 
     context = _summary_pr_context()
     if context is None:
@@ -352,7 +410,7 @@ def emit_pr_summary() -> int:
     repo, pr, head_sha = context
     if not head_sha:
         print("❌ Could not resolve the head commit for this PR", file=sys.stderr)
-        return 1
+        return EXIT_CANNOT_RUN
 
     runs = _list_workflow_runs(repo, head_sha)
     body = comment_mod.build_summary(runs, head_sha=head_sha)
@@ -398,27 +456,37 @@ def _list_open_issues(*args: str) -> list[dict]:
     return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
 
 
-def _find_existing_issue(labels: list[str], check_name: str | None = None) -> int | None:
-    """The open issue this check owns: the first with every label, else the
-    first whose body carries the check's marker.
+_CHECK_MARKER = re.compile(r"<!-- slopstopper:check=\S+ -->")
 
-    The marker pass is what finds an issue created without labels (see
-    `_create_issue`), so a repo that can't take labels still gets one
-    issue per check, updated and closed like any other.
+
+def _find_existing_issue(labels: list[str], check_name: str | None = None) -> int | None:
+    """The open issue this check owns.
+
+    An issue whose body carries the check's marker is the check's, with
+    or without its labels: that is what finds an issue created without
+    labels (see `_create_issue`), so a repo that can't take labels still
+    gets one issue per check. Failing a marker, the first issue with
+    every label is taken, unless it carries another check's marker: two
+    checks may share labels, and neither may update or close the
+    other's issue.
     """
+    marker = f"<!-- slopstopper:check={check_name} -->" if check_name else None
     label_args: list[str] = []
     for lbl in labels:
         label_args += ["--label", lbl]
-    for item in _list_open_issues(*label_args, "--json", "number"):
-        if isinstance(item.get("number"), int):
-            return item["number"]
-    if not check_name:
-        return None
-    marker = f"<!-- slopstopper:check={check_name} -->"
-    for item in _list_open_issues("--limit", "100", "--json", "number,body"):
-        if isinstance(item.get("number"), int) and marker in (item.get("body") or ""):
-            return item["number"]
-    return None
+    labelled = _numbered(_list_open_issues(*label_args, "--limit", "100", "--json", "number,body"))
+    if not marker:
+        return labelled[0][0] if labelled else None
+    everything = _numbered(_list_open_issues("--limit", "100", "--json", "number,body"))
+    for number, body in labelled + everything:
+        if marker in body:
+            return number
+    return next((number for number, body in labelled if not _CHECK_MARKER.search(body)), None)
+
+
+def _numbered(items: list[dict]) -> list[tuple[int, str]]:
+    """(number, body) for each listed issue that has a number."""
+    return [(item["number"], item.get("body") or "") for item in items if isinstance(item.get("number"), int)]
 
 
 _LABEL_COLOR = "5319e7"
@@ -503,14 +571,14 @@ def emit_issue(
     """
     if not _gh_available():
         print("❌ gh CLI is not available, and --target issue needs it", file=sys.stderr)
-        return 1
+        return EXIT_CANNOT_RUN
     if not report_path.exists():
         print(f"❌ Report not found at {report_path}", file=sys.stderr)
-        return 1
+        return EXIT_CANNOT_RUN
 
     labels = _augment_labels(labels)
     sha = _commit_sha()
-    body = report_path.read_text()
+    body = comment_mod.fit_report(report_path.read_text())
 
     footer_lines: list[str] = []
     if sha:
@@ -553,7 +621,7 @@ def _close_issue(labels: list[str], close_comment: str, check_name: str | None =
     """
     if not _gh_available():
         print("❌ gh CLI is not available, and --on-pass=close needs it", file=sys.stderr)
-        return 1
+        return EXIT_CANNOT_RUN
     labels = _augment_labels(labels)
     existing = _find_existing_issue(labels, check_name)
     if existing is None:
@@ -598,7 +666,41 @@ def last_exit(check_name: str) -> int | None:
         return None
 
 
+_STATUS_BY_EXIT = {0: "pass", 1: "fail", 2: "error"}
+
+
+def status_from_last_exit(check_name: str | None) -> str:
+    """The status to report when none was passed: what the last run of the
+    check exited with, or 'fail' when no run was recorded."""
+    code = last_exit(check_name) if check_name else None
+    return _STATUS_BY_EXIT.get(code, "fail")
+
+
+def comment_status(status: str | None, check_name: str | None) -> str:
+    """The verdict a PR comment carries.
+
+    A workflow passes `--status` from its check step's outcome, which is
+    success or failure and nothing else: a check that exited 2 (a missing
+    tool, a scanner that died) reaches here as `fail`. The exit code the
+    run recorded tells the two apart, so a `fail` over a recorded 2 is
+    reported as `error`: the check could not run, which says nothing
+    about the repo. With no `--status`, the recorded code is the verdict.
+    """
+    if status is None:
+        return status_from_last_exit(check_name)
+    if status == "fail" and check_name and last_exit(check_name) == 2:
+        return "error"
+    return status
+
+
 # ── public dispatcher ────────────────────────────────────────────
+
+# The META keys each target reads. A check declares only those for the
+# targets its workflow uses.
+_REQUIRED_META = {
+    "pr-comment": ("report_path", "comment_discriminator"),
+    "issue": ("report_path", "issue_title", "issue_labels", "issue_followup"),
+}
 
 
 def emit(
@@ -607,7 +709,7 @@ def emit(
     *,
     check_name: str | None = None,
     on_pass: str | None = None,
-    status: str = "fail",
+    status: str | None = None,
 ) -> int:
     """Route --target {pr-comment, issue} to the corresponding emitter.
 
@@ -617,13 +719,23 @@ def emit(
     branch from open/update to comment-and-close. It is the post-success
     twin of the post-failure open path.
     """
+    missing = [key for key in _REQUIRED_META.get(target, ()) if key not in meta]
+    if missing:
+        # Not every check tracks an issue or posts a comment; say which
+        # rather than fail on the missing key.
+        print(
+            f"❌ {check_name or 'this check'} does not support --target {target} "
+            f"(its META has no {', '.join(missing)})",
+            file=sys.stderr,
+        )
+        return EXIT_CANNOT_RUN
     report_path = Path(meta["report_path"])
     if target == "pr-comment":
         return emit_pr_comment(
             report_path,
             meta["comment_discriminator"],
             check_name=check_name,
-            status=status,
+            status=comment_status(status, check_name),
             on_pass=on_pass,
         )
     if target == "issue":

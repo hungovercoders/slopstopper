@@ -24,8 +24,8 @@ DEFAULT_EXCLUDE = ["docs/archive/**"]
 
 
 def exclude_patterns() -> list[str]:
-    raw = config.get("hygiene.docs.exclude", DEFAULT_EXCLUDE)
-    patterns = [str(p).strip().removeprefix("./") for p in (raw if isinstance(raw, list) else [raw]) if str(p).strip()]
+    raw = config.get_list("hygiene.docs.exclude", DEFAULT_EXCLUDE)
+    patterns = [str(p).strip().removeprefix("./") for p in raw if str(p).strip()]
     usable = []
     for pattern in patterns:
         if pattern.startswith(("/", "~")) or ".." in Path(pattern).parts:
@@ -40,12 +40,26 @@ def is_excluded(path: Path, patterns: list[str]) -> bool:
     return any(fnmatch.fnmatch(rel, pat) for pat in patterns)
 
 
+def readable(paths: list[Path]) -> list[Path]:
+    """`paths` without the ones that cannot be read as a file: a symlink
+    whose target is gone, a directory named `x.md`. Each is said, once,
+    so a doc that silently is not there is not a silent pass either."""
+    kept: list[Path] = []
+    for p in paths:
+        if p.is_file():
+            kept.append(p)
+        elif p.is_symlink():
+            output.warn(f"{p.as_posix()} is a symlink to a path that does not exist, so it was not read")
+    return kept
+
+
 def split(paths: list[Path]) -> tuple[list[Path], list[Path]]:
-    """`(kept, excluded)` under the configured patterns, order preserved."""
+    """`(kept, excluded)` under the configured patterns, order preserved.
+    Paths that are not readable files are dropped (see `readable`)."""
     patterns = exclude_patterns()
     kept: list[Path] = []
     excluded: list[Path] = []
-    for p in paths:
+    for p in readable(paths):
         (excluded if is_excluded(p, patterns) else kept).append(p)
     return kept, excluded
 

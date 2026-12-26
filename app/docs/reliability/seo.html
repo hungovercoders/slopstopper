@@ -11,6 +11,7 @@
     <meta name="author" content="SlopStopper">
     <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity: <link rel="canonical"> declares URL identity for SEO; it loads no subresource so SRI is structurally inapplicable -->
     <link rel="canonical" href="https://slopstopper.dev/docs/reliability/seo.html">
+    <link rel="alternate" type="text/markdown" href="seo.html.md">
 
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://slopstopper.dev/docs/reliability/seo.html">
@@ -82,20 +83,30 @@
   <li><code>&lt;title&gt;</code> (warns if &gt; 70 chars)</li>
   <li><code>&lt;meta name="description"&gt;</code> (warns if &gt; 160 chars)</li>
   <li><code>&lt;meta name="viewport"&gt;</code></li>
-  <li><code>&lt;link rel="canonical"&gt;</code></li>
+  <li><code>&lt;link rel="canonical"&gt;</code> (noted if it is not an absolute URL)</li>
 </ul>
+<p>The head is everything before the first element that belongs in the body, so a page that leaves out the optional <code>&lt;head&gt;</code> and <code>&lt;body&gt;</code> tags (as a minifier does) is read like any other.</p>
 <p><strong>OpenGraph</strong></p>
 <ul>
   <li><code>og:title</code>, <code>og:description</code>, <code>og:type</code>, <code>og:url</code></li>
   <li><code>og:image</code> (skip it with <code>SEO_REQUIRE_OG_IMAGE=0</code>)</li>
+  <li><code>og:url</code> and <code>og:image</code> are absolute <code>http(s)</code> URLs. A share crawler reads them away from the page, so a relative <code>og.png</code> names no image.</li>
   <li>If <code>og:image</code> is present and <code>SEO_VERIFY_OG_IMAGE</code> is not <code>0</code>, the script HEAD-fetches the URL and asserts a 200 response with an <code>image/*</code> content type.</li>
+  <li>On a run against <code>localhost</code>, a share image on the site's own origin (the one <code>og:url</code> or the canonical names) is fetched from the build under test, not from production: the build is what is being audited, and production may not carry a new image yet. An image on another origin, and every image on a deployed run, is fetched where the tag points. <code>SEO_OG_IMAGE_BASE</code> (<code>--og-image-base</code>) sets the origin to fetch from explicitly.</li>
 </ul>
 <p><strong>Twitter Card</strong></p>
 <ul>
   <li><code>twitter:card</code> (warns if not <code>summary</code>, <code>summary_large_image</code>, <code>app</code> or <code>player</code>)</li>
   <li><code>twitter:title</code>, <code>twitter:description</code></li>
-  <li><code>twitter:image</code> (same toggle as <code>og:image</code>)</li>
+  <li><code>twitter:image</code> (same toggle as <code>og:image</code>). It must be an absolute URL, and where it names a different file from <code>og:image</code> it is fetched and verified the same way.</li>
 </ul>
+<p>OpenGraph and Twitter tags are found under <code>property=</code> or <code>name=</code>; pages write either and the crawlers read either.</p>
+<p><strong>Content in the served HTML</strong></p>
+<ul>
+  <li>The page's visible text, as the server sends it, reaches <code>min_text_chars</code> (50 non-space characters, about a sentence: the floor separates a page with nothing to read from a page, and a short page passes). Scripts, styles, templates and the <code>&lt;noscript&gt;</code> fallback are not text. On a page with a <code>&lt;main&gt;</code> element the text is measured inside it, so a server-rendered header and footer around an empty <code>&lt;main&gt;</code> does not pass.</li>
+  <li>An <code>&lt;h1&gt;</code> is present in the served HTML (a note when it is not).</li>
+</ul>
+<p>The browser checks (smoke, accessibility, E2E) run scripts, so a page that is empty until JavaScript runs passes all of them. A client that runs none reads the empty shell: most AI agents, link-preview fetchers and some crawlers. This is the one assertion in the suite about what such a client gets. A page that is an app by design, with nothing to read, stays out of <code>pages.seo</code>, or the floor is lowered.</p>
 <h2 id="configuration">Configuration</h2>
 <div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
   <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
@@ -104,6 +115,7 @@
     <tr><td><code>SEO_PAGES</code></td><td><code>/</code></td><td>Comma-separated paths, e.g. <code>/,/features.html,/tools.html</code></td></tr>
     <tr><td><code>SEO_REQUIRE_OG_IMAGE</code></td><td><code>1</code></td><td><code>0</code> to skip OG/Twitter image presence assertions</td></tr>
     <tr><td><code>SEO_VERIFY_OG_IMAGE</code></td><td><code>1</code></td><td><code>0</code> to skip the HEAD reachability check on the image URL</td></tr>
+    <tr><td><code>SEO_MIN_TEXT_CHARS</code> / <code>reliability.seo.min_text_chars</code></td><td><code>50</code></td><td>Visible text a served page must carry, in non-space characters (<code>--min-text-chars</code>); <code>0</code> turns the assertion off</td></tr>
   </tbody>
 </table></div>
 <h2 id="running-it">Running it</h2>
@@ -134,6 +146,7 @@ task ss:reliability:seo</code></pre></div>
   <ul>
     <li><a href="index.html">Reliability Testing</a></li>
     <li><a href="accessibility.html">Accessibility Monitoring</a></li>
+    <li><a href="agent-markdown.html">Markdown for Agents Check</a></li>
     <li><a href="cwv.html">Core Web Vitals</a></li>
     <li><a href="e2e.html">E2E Journeys</a></li>
     <li><a href="llms-txt.html">llms.txt AI-Discoverability Check</a></li>
@@ -145,7 +158,7 @@ task ss:reliability:seo</code></pre></div>
     </main>
     <footer>
         <p>SlopStopper is open source. <a href="https://github.com/hungovercoders/slopstopper" rel="noopener noreferrer">View the repository on GitHub</a>.</p>
-        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics. No cookies, no tracking scripts, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
+        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics and measures page views and load times with its Web Analytics. No cookies, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
     </footer>
     <script src="../../copy.js" defer></script>
 </body>

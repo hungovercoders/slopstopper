@@ -5,7 +5,7 @@ Every pull request gets one summary comment, and a failing check adds a short co
 Every check writes a standalone report with an H1, an overall verdict,
 per-item sections, folded evidence and a "How to Fix" section. That is
 the right shape for a file you open deliberately and the wrong shape for
-twenty-eight of them stacked on a pull request, where the one thing a
+twenty-nine of them stacked on a pull request, where the one thing a
 reviewer wants to know is whether anything failed.
 
 Feedback arrives in two layers.
@@ -14,18 +14,23 @@ Feedback arrives in two layers.
 renders a single rolling comment covering every check:
 
 ```
-## ❌ SlopStopper: 2 of 28 checks failed
+## ❌ SlopStopper: 2 of 29 checks failed
 
 | | Check | |
 |---|---|---|
 | ❌ | **Complexity** | logs → |
 | ❌ | **SEO**        | logs → |
 
-<details><summary>The other 26 checks</summary>…</details>
+<details><summary>The other 27 checks</summary>…</details>
 ```
 
 A green PR gets three lines and a group listing; a red one leads with
 the failures and folds the rest away.
+
+It re-renders each time a check finishes on the PR's head commit: the
+checks the pull request started, and the preview checks
+`ss-cloudflare-deployed.yml` dispatches on its branch once the preview is
+up. A pull request from a fork gets the summary too.
 
 **Compact per-check comments.** `slopstopper emit <check> --target
 pr-comment` no longer posts the report. It posts a verdict line, the
@@ -49,7 +54,7 @@ green PR the summary is the only thing there.
 **The summary reads GitHub, not the checks.** It is built from the
 workflow runs already recorded against the head commit
 (`GET /repos/{repo}/actions/runs?head_sha=…`), so it needs no
-coordination with the 28 check workflows and cannot race them into a
+coordination with the 29 check workflows and cannot race them into a
 half-written comment. The alternative is for each check to edit its own
 section of one shared comment. That is a read-modify-write on a single
 resource from 25 concurrent jobs, where a lost update silently drops a
@@ -71,8 +76,24 @@ carries the verdict as its exit code (0 / 1 / 2, documented in
 `hygiene:docs-size`, which is advisory and always exits 0 while its
 report says `❌ Status: THRESHOLDS EXCEEDED`. Inferring a verdict from
 report text would get that one wrong, in the direction that hides
-failures. The default is `fail`, so a miswired workflow over-reports
-rather than silently greenwashing.
+failures. With no `--status`, the verdict is the exit code the check's
+last `slopstopper run` recorded (0 pass, 1 fail, 2 error), and `fail`
+when none was recorded, so a miswired workflow over-reports rather than
+silently greenwashing.
+
+A workflow passes `--status` from its check step's outcome, which is
+success or failure: it cannot tell a finding (exit 1) from a check that
+could not run (exit 2: a missing tool, a scanner that died). `emit` can,
+from the recorded exit code, so a `--status fail` over a recorded 2 is
+posted as `⚠️ could not run`, and `emit --target issue` neither opens
+nor closes an issue for it. The job still fails: a check that did not
+run is not a pass.
+
+A report too long for one comment (GitHub rejects a body over 65,536
+characters and posts nothing) is cut at a line end, with a line saying
+the full report is in the run's artifacts. `emit` exits 2 when it could
+not post at all: no `gh`, no pull request in the event, no report, or a
+target the check declares no metadata for.
 
 There is a third value, `warn`, for exactly the advisory case: it renders
 `### ⚠️ Docs Size: has alerts` and keeps the comment, so the per-check

@@ -21,10 +21,13 @@ WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ss-cloudflare-deployed.yml"
 pytestmark = needs("bash")
 
 GH = """#!/bin/sh
-# gh stub: `pr list` → $STUB_PR_LINE; `api` → $STUB_COMMENTS; `workflow run` fails for $STUB_REFUSE.
+# gh stub: `pr list` → $STUB_PR_LINE; `api` → $STUB_COMMENTS, or fails when
+# $STUB_NO_REF is set; `workflow run` fails for $STUB_REFUSE.
 case "$1 $2" in
   "pr list") printf '%s\\n' "$STUB_PR_LINE" ;;
-  "api "*)   printf '%s\\n' "$STUB_COMMENTS" ;;
+  "api "*)
+    if [ -n "$STUB_NO_REF" ]; then echo "HTTP 422: No commit found for SHA: $STUB_NO_REF" >&2; exit 1; fi
+    printf '%s\\n' "$STUB_COMMENTS" ;;
   "workflow run")
     echo "run $3" >> "$STUB_LOG"
     if [ "$3" = "$STUB_REFUSE" ]; then echo "HTTP 422: Unexpected inputs provided" >&2; exit 1; fi
@@ -60,7 +63,7 @@ def _sh(tmp_path: Path, step: str, env: dict[str, str]) -> tuple[int, dict[str, 
     full = {**os.environ, "PATH": f"{_bin(tmp_path)}{os.pathsep}{os.environ['PATH']}",
             "GITHUB_OUTPUT": str(out), "GITHUB_REPOSITORY": "o/r", "STUB_LOG": str(log),
             "STUB_PR_LINE": "", "STUB_COMMENTS": "", "STUB_PREVIEW": "", "STUB_PRODUCTION": "",
-            "STUB_DISABLED": "", "STUB_REFUSE": "", **env}
+            "STUB_DISABLED": "", "STUB_REFUSE": "", "STUB_NO_REF": "", **env}
     proc = subprocess.run(["bash", "-e", "-o", "pipefail", str(script)], cwd=tmp_path, env=full,
                           capture_output=True, text=True)
     outputs = dict(l.split("=", 1) for l in out.read_text().splitlines() if "=" in l)
@@ -105,7 +108,7 @@ def test_main_accepts_production_url_with_ipv6_query_and_fragment(tmp_path):
     assert out["url"] == url and out["production"] == "true"
 
 
-def _dispatch(tmp_path, production: str, refuse: str = "", disabled: str = ""):
+def _dispatch(tmp_path, production: str, refuse: str = "", disabled: str = "", no_ref: str = ""):
     for wf in ["ss-reliability-smoke-tests.yml", "ss-reliability-seo-check.yml",
                "ss-reliability-api-health-check.yml", "ss-security-dast-check.yml",
                "ss-security-https-check.yml"]:
@@ -113,7 +116,7 @@ def _dispatch(tmp_path, production: str, refuse: str = "", disabled: str = ""):
         (tmp_path / ".github" / "workflows" / wf).write_text("")
     rc, _, log = _sh(tmp_path, "Dispatch the URL-driven checks",
                      {"URL": "https://example.com", "BRANCH": "main", "PRODUCTION": production,
-                      "STUB_REFUSE": refuse, "STUB_DISABLED": disabled})
+                      "STUB_REFUSE": refuse, "STUB_DISABLED": disabled, "STUB_NO_REF": no_ref})
     return rc, (tmp_path / "dispatched").read_text().split(), log
 
 
@@ -130,3 +133,27 @@ def test_disabled_and_missing_workflows_are_not_dispatched_and_dast_and_https_ar
     rc, ran, log = _dispatch(tmp_path, "false", disabled="ss-reliability-api-health-check.yml")
     assert rc == 0, log
     assert ran == ["run", "ss-reliability-smoke-tests.yml", "run", "ss-reliability-seo-check.yml"]
+
+
+def test_a_refused_dispatch_for_a_pr_branch_is_a_warning_not_a_failure_on_main(tmp_path):
+    """The workflow runs on the default branch whatever was deployed, so a
+    non-zero exit opens a "Workflow Failure on main" issue for a PR's problem."""
+    rc, ran, log = _dispatch(tmp_path, "false", refuse="ss-reliability-seo-check.yml")
+    assert rc == 0, log
+    assert ran == ["run", "ss-reliability-smoke-tests.yml", "run", "ss-reliability-seo-check.yml",
+                   "run", "ss-reliability-api-health-check.yml"]
+    assert "::warning::ss-reliability-seo-check.yml was not dispatched" in log
+    assert "::error::" not in log
+
+
+def test_a_pr_branch_deleted_before_the_dispatch_is_a_warning(tmp_path):
+    """A release branch merged and deleted mid-run: `No ref found`."""
+    rc, ran, log = _dispatch(tmp_path, "false", no_ref="feat-x")
+    assert rc == 0, log
+    assert ran == [] and "::warning::Could not read the head" in log
+
+
+def test_an_unreadable_default_branch_still_fails(tmp_path):
+    rc, ran, log = _dispatch(tmp_path, "true", no_ref="main")
+    assert rc == 1 and ran == []
+    assert "::error::Could not read the head" in log

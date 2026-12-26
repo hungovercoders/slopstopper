@@ -534,3 +534,85 @@ def test_run_returns_two_when_entry_file_missing(isolated_cwd, capsys):
     (isolated_cwd / "README.md").write_text("present\n")
     assert entry_files.run() == 2
     assert "AGENTS.md" in capsys.readouterr().out
+
+
+# ── @-imports count, and CLAUDE.md is optional when the rule is off ──
+
+
+def test_an_at_import_counts_toward_the_agents_budget(isolated_cwd, capsys):
+    """`AGENTS.md` holding `@docs/everything.md` (about 10k tokens) was
+    reported as "21 always loaded", inside a 2,000-token budget. The
+    import loads the whole file on every task."""
+    _seed_entry_files(isolated_cwd, {"AGENTS.md": f"# Agents\n\n@docs/everything.md\n\n{MAP_ROUTE}"})
+    _seed_map(isolated_cwd)
+    (isolated_cwd / "docs/everything.md").write_text("word " * 8000)
+    assert entry_files.run() == 1
+    agents = next(m for m in _payload()["measurements"] if m["file"] == "AGENTS.md")
+    assert agents["tokens"] > 10_000 and agents["own_tokens"] < 100 and agents["over_budget"]
+    assert agents["imports"] == [{"file": "docs/everything.md", "tokens": 10_000}]
+    report = entry_files.REPORT_MD.read_text()
+    assert "- `docs/everything.md`: 10000 tokens" in report
+    assert "An import is not a route" in report
+    assert "always loaded (AGENTS.md)" in capsys.readouterr().out
+
+
+def test_imports_are_followed_through_the_files_they_import(isolated_cwd):
+    _seed_entry_files(isolated_cwd, {"AGENTS.md": f"# Agents\n\nRules: @docs/rules.md.\n\n{MAP_ROUTE}"})
+    _seed_map(isolated_cwd)
+    (isolated_cwd / "docs/rules.md").write_text("Rules.\n\n@more.md\n@rules.md\n")
+    (isolated_cwd / "docs/more.md").write_text("More.\n")
+    assert entry_files.run() == 0
+    agents = next(m for m in _payload()["measurements"] if m["file"] == "AGENTS.md")
+    assert [i["file"] for i in agents["imports"]] == ["docs/rules.md", "docs/more.md"]
+    assert "## Imported files" in entry_files.REPORT_MD.read_text()
+
+
+def test_an_at_sign_that_names_no_file_is_not_an_import(isolated_cwd):
+    body = (
+        "# Agents\n\nAsk @maintainer, install `@types/node`, mail a@b.example.\n\n"
+        "```\n@docs/everything.md\n```\n\nNot `@docs/everything.md` either.\n\n" + MAP_ROUTE
+    )
+    _seed_entry_files(isolated_cwd, {"AGENTS.md": body})
+    _seed_map(isolated_cwd)
+    (isolated_cwd / "docs/everything.md").write_text("word " * 8000)
+    assert entry_files.run() == 0
+    agents = next(m for m in _payload()["measurements"] if m["file"] == "AGENTS.md")
+    assert agents["imports"] == []
+
+
+def test_the_pure_include_is_not_counted_as_an_import_of_claude_md(isolated_cwd):
+    _seed_entry_files(isolated_cwd)
+    _seed_map(isolated_cwd)
+    assert entry_files.run() == 0
+    claude = next(m for m in _payload()["measurements"] if m["file"] == "CLAUDE.md")
+    assert claude["imports"] == [] and claude["tokens"] == claude["own_tokens"]
+
+
+def test_claude_md_is_optional_when_the_include_is_not_required(isolated_cwd, write_config, capsys):
+    """`require_claude_include: false` still demanded the file: "Required
+    entry files not found: CLAUDE.md", exit 2."""
+    write_config("hygiene:\n  entry_files:\n    require_claude_include: false\n")
+    _seed_entry_files(isolated_cwd)
+    _seed_map(isolated_cwd)
+    (isolated_cwd / "CLAUDE.md").unlink()
+    assert entry_files.run() == 0
+    assert [m["file"] for m in _payload()["measurements"]] == ["README.md", "AGENTS.md", "docs/README.md"]
+
+
+def test_claude_md_is_still_required_by_default(isolated_cwd, capsys):
+    _seed_entry_files(isolated_cwd)
+    _seed_map(isolated_cwd)
+    (isolated_cwd / "CLAUDE.md").unlink()
+    assert entry_files.run() == 2
+    assert "Required entry files not found: CLAUDE.md" in capsys.readouterr().out
+
+
+def test_an_import_is_read_relative_to_the_file_that_holds_it(isolated_cwd):
+    _seed_entry_files(isolated_cwd, {"AGENTS.md": f"# Agents\n\n@./docs/sub/rules.md\n@~/notes.md\n\n{MAP_ROUTE}"})
+    _seed_map(isolated_cwd)
+    (isolated_cwd / "docs/sub").mkdir()
+    (isolated_cwd / "docs/sub/rules.md").write_text("Rules.\n\n@../shared.md\n")
+    (isolated_cwd / "docs/shared.md").write_text("Shared.\n")
+    assert entry_files.run() == 0
+    agents = next(m for m in _payload()["measurements"] if m["file"] == "AGENTS.md")
+    assert [i["file"] for i in agents["imports"]] == ["docs/sub/rules.md", "docs/shared.md"]

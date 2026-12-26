@@ -37,7 +37,10 @@ runs:
     - name: Install slopstopper-cli from source (slopstopper.dev only)
       # In the slopstopper repo the CLI runs from source (HEAD) and mise.toml
       # carries no slopstopper-cli pin, so this step installs it editable.
-      # Adopter repos skip it (no cli/ source) and use the mise-pinned wheel.
-      if: ${{ hashFiles('cli/pyproject.toml') != '' }}
+      # Adopter repos skip it and use the mise-pinned wheel. The test is for
+      # slopstopper's own package, not for any cli/pyproject.toml: an
+      # adopter's monorepo can have a Python package of its own under cli/,
+      # which this step would otherwise pip-install in every job.
+      if: ${{ hashFiles('cli/slopstopper/__init__.py') != '' }}
       shell: bash
       run: pip install -e ./cli

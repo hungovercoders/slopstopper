@@ -155,7 +155,7 @@ def _mentions(docs_dir: Path, map_file: Path) -> tuple[dict[Path, Path], dict[Pa
     explicit: dict[Path, Path] = {}
     soft: dict[Path, Path] = {}
     sources = [p for p in [AGENTS_FILE, map_file] if p.is_file()]
-    sources += [p for p in sorted(docs_dir.rglob("README.md")) if p.resolve() != map_file.resolve()]
+    sources += [p for p in sorted(docs_dir.rglob("README.md")) if p.is_file() and p.resolve() != map_file.resolve()]
     for source in sources:
         explicit_here, soft_here = _routes.route_table(source)
         for target in explicit_here:

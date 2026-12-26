@@ -7,7 +7,9 @@ import AxeBuilder from '@axe-core/playwright';
  * Uses axe-core to audit pages for WCAG 2.1 AA violations.
  *
  * Configuration:
- *   ACCESSIBILITY_TEST_URL  - Base URL to audit (falls back to SMOKE_TEST_URL / BASE_URL / localhost)
+ *   ACCESSIBILITY_TEST_URL  - Base URL to audit. The CLI sets it and requires a URL; the
+ *                             SMOKE_TEST_URL / BASE_URL / localhost fallbacks below apply only
+ *                             when Playwright runs this spec directly
  *   ACCESSIBILITY_PAGES     - Comma-separated list of paths to audit (default: '/')
  *                             e.g. '/,/features.html,/tools.html'
  *   ACCESSIBILITY_THRESHOLD - Maximum allowed violations before failing (default: 0)
@@ -46,7 +48,7 @@ function pageUrl(path: string): string {
   return new URL(path.replace(/^\/+/, ''), base).href;
 }
 
-const pagesToAudit = (process.env.ACCESSIBILITY_PAGES ?? '/')
+const pagesToAudit = (process.env.ACCESSIBILITY_PAGES || '/')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean)
@@ -57,7 +59,10 @@ test.describe('Accessibility Audit', () => {
 
   for (const { path, label } of pagesToAudit) {
     test(`${label} meets accessibility threshold`, async ({ page }) => {
-      await page.goto(pageUrl(path));
+      const response = await page.goto(pageUrl(path));
+      // Auditing the server's error page would pass for a page that is gone.
+      expect(response, `${label}: page should respond`).not.toBeNull();
+      expect(response!.status(), `${label}: page should answer 2xx/3xx, got ${response!.status()}`).toBeLessThan(400);
       await page.waitForLoadState('networkidle');
 
       const results = await new AxeBuilder({ page })

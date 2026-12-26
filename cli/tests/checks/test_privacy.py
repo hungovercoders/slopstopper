@@ -192,6 +192,64 @@ def test_any_service_label_or_its_operator_is_enough(site):
     assert privacy.run() == 0
 
 
+TRACKERS = (
+    "https://browser.sentry-cdn.com https://us.i.posthog.com https://platform.twitter.com "
+    "https://analytics.acme-tracker.io https://o123.ingest.sentry.io https://connect.facebook.net"
+)
+EVERYDAY_WORDS = (
+    "<p>This site is hosted on Cloudflare. We use no analytics and set no cookies. Your browser connects "
+    "only to this site. We never ingest personal data and no third-party platform is involved. "
+    "Contact us with questions.</p><p>24 October 2026</p>"
+)
+
+
+def _allow(site, sources: str) -> None:
+    (site / "worker/headers.json").write_text(json.dumps([
+        {"for": "/*", "values": {"Content-Security-Policy": f"default-src 'self'; script-src 'self' {sources}"}},
+    ]))
+
+
+def test_everyday_words_do_not_name_a_service(site):
+    """A notice that named none of six services, and said it used no
+    analytics, passed for five of them: "browser", "us", "platform",
+    "analytics" and "ingest" are subdomain labels of their hostnames."""
+    _allow(site, TRACKERS)
+    (site / "app/privacy.html").write_text(EVERYDAY_WORDS)
+    assert privacy.run() == 1
+    report = json.loads(Path(".ss/reports/privacy/privacy-report.json").read_text())
+    unnamed = sorted(i["message"].split("`")[3] for i in report["issues"])
+    assert unnamed == ["analytics.acme-tracker.io", "browser.sentry-cdn.com", "connect.facebook.net",
+                       "o123.ingest.sentry.io", "platform.twitter.com", "us.i.posthog.com"]
+    assert "(or `facebook`)" in " ".join(i["fix"] for i in report["issues"])
+    assert "`connect`" not in " ".join(i["fix"] for i in report["issues"])
+
+
+def test_the_registered_name_of_each_service_names_it(site):
+    _allow(site, TRACKERS)
+    (site / "app/privacy.html").write_text(
+        "<p>Hosted on Cloudflare. Errors go to Sentry, product events to PostHog and Acme Tracker; "
+        "the share buttons load from Twitter and Facebook.</p><p>24 October 2026</p>"
+    )
+    assert privacy.run() == 0
+
+
+@pytest.mark.parametrize(
+    ("hostname", "names"),
+    [
+        ("us.i.posthog.com", ["posthog"]),
+        ("browser.sentry-cdn.com", ["sentry-cdn", "sentry cdn", "sentry"]),
+        ("analytics.acme-tracker.io", ["acme-tracker", "acme tracker"]),
+        ("cdn.example.co.uk", ["example"]),
+        ("fonts.gstatic.com", ["gstatic", "google"]),
+        ("cdnjs.cloudflare.com", ["cloudflare", "cdnjs"]),
+        ("giscus.app", ["giscus"]),
+        ("localhost", ["localhost"]),
+    ],
+)
+def test_the_names_a_hostname_answers_to(hostname, names):
+    assert privacy._service_names(hostname) == names
+
+
 def test_extra_hosts_from_config_are_required(site, write_config, capsys):
     write_config("profile: ui\nheaders:\n  source: worker/headers.json\n  format: json\nprivacy:\n  hosts: [Fastly]\n")
     assert privacy.run() == 1

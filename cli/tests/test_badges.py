@@ -177,3 +177,39 @@ def test_generate_groups_workflows_in_canonical_order(isolated_cwd):
     reliability_pos = block.index("### ✅ Reliability")
     operational_pos = block.index("### 🤖 Operational")
     assert security_pos < hygiene_pos < reliability_pos < operational_pos
+
+
+# ── remote forms and the default branch ──────────────────────────
+
+
+@pytest.mark.parametrize("url", [
+    "git@github.com:acme/widget.git",
+    "git@github.com:acme/widget",
+    "https://github.com/acme/widget.git",
+    "https://github.com/acme/widget/",
+    "https://x-access-token:ghp_abc@github.com/acme/widget.git",
+    "https://token@github.com/acme/widget",
+    "ssh://git@github.com/acme/widget.git",
+    "ssh://git@github.com:22/acme/widget.git",
+])
+def test_every_form_of_github_remote_is_understood(url):
+    assert badges.parse_github_remote(url) == ("acme", "widget")
+
+
+@pytest.mark.parametrize("url", ["https://gitlab.com/acme/widget.git", "git@example.com:acme/widget.git", ""])
+def test_a_remote_that_is_not_github_is_not_guessed(url):
+    assert badges.parse_github_remote(url) == (None, None)
+
+
+def test_badges_report_on_the_repos_default_branch(isolated_cwd, monkeypatch):
+    """`branch=main` was fixed, so a repo on `master` or `trunk` got badges
+    that never showed a run."""
+    Path(".github/workflows").mkdir(parents=True)
+    Path(".github/workflows/ss-security-sast-check.yml").write_text("name: x\n")
+    monkeypatch.setattr(badges, "default_branch", lambda: "trunk")
+    out = badges.generate(owner="acme", repo="widget")
+    assert "badge.svg?branch=trunk" in out and "branch=main" not in out
+
+
+def test_default_branch_falls_back_to_main_outside_a_clone(isolated_cwd):
+    assert badges.default_branch() == "main"

@@ -49,6 +49,22 @@ def test_ignored_rules_parses_tsv(tmp_path):
 
 def test_ignored_rules_returns_empty_when_missing(tmp_path):
     assert dast_gate.ignored_rules(tmp_path / "nope.tsv") == set()
+    assert dast_gate.scoped_rules(tmp_path / "nope.tsv") == {}
+
+
+def test_a_row_with_a_path_is_scoped_and_not_site_wide(tmp_path):
+    """The fourth field limits a row to a path, so it must not also land in
+    the site-wide set: that would accept the alert on every page."""
+    rules = tmp_path / "rules.tsv"
+    rules.write_text(
+        "10038-1\tIGNORE\t# the host answers /cdn-cgi/ itself\t/cdn-cgi/*\n"
+        "10038-1\tIGNORE\t# and this one\t/.well-known/thing\n"
+        "10035\tWARN\t# not an IGNORE\t/cdn-cgi/*\n"
+        "90003\tIGNORE\t# site-wide\n"
+        "10099\tIGNORE\t# a comment with a tab\tnot a path\n"
+    )
+    assert dast_gate.scoped_rules(rules) == {"10038-1": ["/cdn-cgi/*", "/.well-known/thing"]}
+    assert dast_gate.ignored_rules(rules) == {"90003", "10099"}
 
 
 # ── is_csp_alert ─────────────────────────────────────────────────
@@ -154,6 +170,52 @@ def test_a_bare_plugin_id_still_swallows_every_alert_of_the_plugin():
     blocking, swallowed = dast_gate.classify_alerts(zap, set(), {"10055"})
     assert blocking == 0
     assert {s["rule"] for s in swallowed} == {"10055"}
+
+
+def test_a_scoped_row_swallows_the_alert_on_its_path_only():
+    """The case that prompted it: a host endpoint (`/cdn-cgi/rum`) with none
+    of the site's headers. Accepting "CSP Header Not Set" there must leave
+    the same alert blocking on a page the site serves."""
+    zap = {"site": [{"alerts": [{
+        "pluginid": "10038", "alertRef": "10038-1", "riskcode": "2",
+        "alert": "Content Security Policy (CSP) Header Not Set",
+        "instances": [{"uri": "https://example.com/cdn-cgi/rum"}, {"uri": "https://example.com/pricing.html"}],
+    }]}]}
+    blocking, swallowed = dast_gate.classify_alerts(zap, set(), set(), {"10038-1": ["/cdn-cgi/*"]})
+    assert blocking == 1
+    assert [(s["path"], s["source"], s["rule"]) for s in swallowed] == [
+        ("/cdn-cgi/rum", ".zap/rules.tsv", "10038-1 on /cdn-cgi/*"),
+    ]
+
+
+def test_a_scoped_row_does_not_swallow_another_alert_on_its_path():
+    zap = {"site": [{"alerts": [
+        _alert(pluginid="40012", alert_ref="40012", alert_name="XSS", uri="https://example.com/cdn-cgi/rum"),
+    ]}]}
+    blocking, swallowed = dast_gate.classify_alerts(zap, set(), set(), {"10038-1": ["/cdn-cgi/*"]})
+    assert (blocking, swallowed) == (1, [])
+
+
+def test_a_scoped_plugin_id_row_covers_every_alert_of_the_plugin_on_its_path():
+    zap = {"site": [{"alerts": [
+        _alert(pluginid="10038", alert_ref="10038-1", uri="https://example.com/cdn-cgi/rum"),
+        _alert(pluginid="10038", alert_ref="10038-1", uri="https://example.com/"),
+    ]}]}
+    blocking, swallowed = dast_gate.classify_alerts(zap, set(), set(), {"10038": ["/cdn-cgi/rum"]})
+    assert blocking == 1
+    assert [s["rule"] for s in swallowed] == ["10038 on /cdn-cgi/rum"]
+
+
+def test_compute_gate_reads_scoped_rows_from_disk(isolated_cwd):
+    (isolated_cwd / ".zap").mkdir()
+    (isolated_cwd / ".zap/rules.tsv").write_text("10038-1\tIGNORE\t# host endpoint\t/cdn-cgi/rum\n")
+    zap = {"site": [{"alerts": [
+        _alert(pluginid="10038", alert_ref="10038-1", uri="https://example.com/cdn-cgi/rum"),
+        _alert(pluginid="10038", alert_ref="10038-1", uri="https://example.com/about.html"),
+    ]}]}
+    blocking, swallowed = dast_gate.compute_gate(zap)
+    assert (blocking, len(swallowed)) == (1, 1)
+    assert "`10038-1 on /cdn-cgi/rum`" in dast_gate.swallowed_preamble_md(swallowed)
 
 
 def test_classify_ignores_low_risk_alerts():

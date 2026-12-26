@@ -185,7 +185,7 @@ def _stub_served(monkeypatch, document):
 
 def test_a_matching_served_spec_passes(monkeypatch):
     _stub_served(monkeypatch, SPEC)
-    monkeypatch.setattr(openapi, "_probe_status", lambda url: 200)
+    monkeypatch.setattr(openapi, "_probe_status", lambda url, method="GET": 200)
     result = openapi._audit(
         "https://api.example.com",
         SPEC,
@@ -204,7 +204,7 @@ def test_operation_comparison_ignores_ordering(monkeypatch):
         }
     )
     _stub_served(monkeypatch, reordered)
-    monkeypatch.setattr(openapi, "_probe_status", lambda url: 200)
+    monkeypatch.setattr(openapi, "_probe_status", lambda url, method="GET": 200)
     result = openapi._audit(
         "https://api.example.com",
         SPEC,
@@ -216,7 +216,7 @@ def test_operation_comparison_ignores_ordering(monkeypatch):
 def test_an_operation_served_but_not_committed_is_drift(monkeypatch):
     served = _spec(dict(SPEC["paths"], **{"/v1/new-thing": {"get": {}}}))
     _stub_served(monkeypatch, served)
-    monkeypatch.setattr(openapi, "_probe_status", lambda url: 200)
+    monkeypatch.setattr(openapi, "_probe_status", lambda url, method="GET": 200)
     result = openapi._audit(
         "https://api.example.com",
         SPEC,
@@ -230,7 +230,7 @@ def test_an_operation_served_but_not_committed_is_drift(monkeypatch):
 def test_an_operation_committed_but_not_served_is_drift(monkeypatch):
     served = _spec({k: v for k, v in SPEC["paths"].items() if k != "/health"})
     _stub_served(monkeypatch, served)
-    monkeypatch.setattr(openapi, "_probe_status", lambda url: 200)
+    monkeypatch.setattr(openapi, "_probe_status", lambda url, method="GET": 200)
     result = openapi._audit(
         "https://api.example.com",
         SPEC,
@@ -243,7 +243,7 @@ def test_an_operation_committed_but_not_served_is_drift(monkeypatch):
 def test_ignore_paths_applies_to_the_comparison(monkeypatch):
     served = _spec(dict(SPEC["paths"], **{"/internal/debug": {"get": {}}}))
     _stub_served(monkeypatch, served)
-    monkeypatch.setattr(openapi, "_probe_status", lambda url: 200)
+    monkeypatch.setattr(openapi, "_probe_status", lambda url, method="GET": 200)
     result = openapi._audit(
         "https://api.example.com",
         SPEC,
@@ -254,7 +254,7 @@ def test_ignore_paths_applies_to_the_comparison(monkeypatch):
 
 def test_an_unreadable_served_spec_fails(monkeypatch):
     monkeypatch.setattr(openapi, "_load_spec_text", lambda spec: (None, "could not fetch it"))
-    monkeypatch.setattr(openapi, "_probe_status", lambda url: 200)
+    monkeypatch.setattr(openapi, "_probe_status", lambda url, method="GET": 200)
     result = openapi._audit(
         "https://api.example.com",
         SPEC,
@@ -265,7 +265,7 @@ def test_an_unreadable_served_spec_fails(monkeypatch):
 
 
 def test_no_served_spec_is_noted_as_the_missing_signal(monkeypatch):
-    monkeypatch.setattr(openapi, "_probe_status", lambda url: 200)
+    monkeypatch.setattr(openapi, "_probe_status", lambda url, method="GET": 200)
     result = openapi._audit("https://api.example.com", SPEC, _opts())
     assert result["status"] == "pass"
     assert any("served_spec" in n for n in result["notes"])
@@ -281,7 +281,7 @@ def test_parameterised_paths_are_not_probed():
 
 
 def test_skipped_parameterised_paths_are_noted(monkeypatch):
-    monkeypatch.setattr(openapi, "_probe_status", lambda url: 200)
+    monkeypatch.setattr(openapi, "_probe_status", lambda url, method="GET": 200)
     result = openapi._audit("https://api.example.com", SPEC, _opts())
     assert result["skipped_paths"] == ["/users/{id}"]
     assert any("take parameters and were not probed" in n for n in result["notes"])
@@ -289,7 +289,7 @@ def test_skipped_parameterised_paths_are_noted(monkeypatch):
 
 def test_a_404_on_a_documented_path_fails(monkeypatch):
     monkeypatch.setattr(
-        openapi, "_probe_status", lambda url: 404 if url.endswith("/health") else 200
+        openapi, "_probe_status", lambda url, method="GET": 404 if url.endswith("/health") else 200
     )
     result = openapi._audit("https://api.example.com", SPEC, _opts())
     assert result["status"] == "fail"
@@ -298,13 +298,13 @@ def test_a_404_on_a_documented_path_fails(monkeypatch):
 
 def test_a_405_is_not_a_failure(monkeypatch):
     """A 405 proves the route exists, because the check only sends GET."""
-    monkeypatch.setattr(openapi, "_probe_status", lambda url: 405)
+    monkeypatch.setattr(openapi, "_probe_status", lambda url, method="GET": 405)
     result = openapi._audit("https://api.example.com", SPEC, _opts())
     assert result["status"] == "pass"
 
 
 def test_a_500_on_a_documented_path_fails(monkeypatch):
-    monkeypatch.setattr(openapi, "_probe_status", lambda url: 503)
+    monkeypatch.setattr(openapi, "_probe_status", lambda url, method="GET": 503)
     result = openapi._audit("https://api.example.com", SPEC, _opts())
     assert result["status"] == "fail"
     assert any("HTTP 503" in i for i in result["issues"])
@@ -317,7 +317,7 @@ def test_probing_is_skipped_without_a_url():
 
 
 def test_no_probe_skips_the_probes(monkeypatch):
-    monkeypatch.setattr(openapi, "_probe_status", lambda url: 404)
+    monkeypatch.setattr(openapi, "_probe_status", lambda url, method="GET": 404)
     result = openapi._audit("https://api.example.com", SPEC, _opts(probe_paths=False))
     assert result["probes"] == []
     assert result["status"] == "pass"
@@ -356,7 +356,7 @@ def test_report_renders_the_skip_state():
 def test_report_lists_drift_and_the_probe_table(monkeypatch):
     served = _spec(dict(SPEC["paths"], **{"/v1/new-thing": {"get": {}}}))
     _stub_served(monkeypatch, served)
-    monkeypatch.setattr(openapi, "_probe_status", lambda url: 200)
+    monkeypatch.setattr(openapi, "_probe_status", lambda url, method="GET": 200)
     result = openapi._audit(
         "https://api.example.com",
         SPEC,
@@ -379,3 +379,107 @@ def test_an_unsafe_target_url_is_could_not_run(write_config, isolated_cwd, capsy
     write_config("api:\n  openapi:\n    spec: openapi.json\n")
     assert openapi.run(["file:///etc/passwd"]) == 2
     assert "refuses scheme" in capsys.readouterr().out
+
+
+# ── where and how documented paths are probed ────────────────────
+
+
+import http.server
+import threading
+
+import pytest
+
+
+@pytest.fixture
+def api_under_prefix():
+    """An Express-shaped API under /api/v1: `GET /health` and `POST /login`
+    answer 200, and a known path asked with the wrong method is a 404."""
+    routes = {("GET", "/api/v1/health"), ("HEAD", "/api/v1/ping"), ("POST", "/api/v1/login")}
+    seen: list[str] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def _answer(self):
+            seen.append(f"{self.command} {self.path}")
+            self.send_response(200 if (self.command, self.path) in routes else 404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        do_GET = do_POST = do_HEAD = _answer
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}", seen
+    server.shutdown()
+    server.server_close()
+
+
+PREFIXED = {
+    "openapi": "3.0.0",
+    "servers": [{"url": "/api/v1"}],
+    "paths": {"/health": {"get": {}}, "/login": {"post": {}}, "/ping": {"head": {}}},
+}
+
+
+def test_paths_are_probed_under_the_specs_server_path(api_under_prefix):
+    """Both live routes were reported as gone: the probe went to /health
+    and /login at the root, and asked for the POST-only one with GET."""
+    url, seen = api_under_prefix
+    result = openapi._audit(url, PREFIXED, _opts())
+    assert result["status"] == "pass", result["issues"]
+    assert sorted(seen) == ["GET /api/v1/health", "HEAD /api/v1/ping"]
+    assert result["not_probed_paths"] == ["/login"]
+    assert any("`/login`" in n and "neither `get` nor `head`" in n for n in result["notes"])
+    assert any("probed under `/api/v1`, from the spec's `servers[0].url`" in n for n in result["notes"])
+
+
+def test_api_base_path_is_the_prefix_when_it_is_set(api_under_prefix):
+    url, seen = api_under_prefix
+    spec = {**PREFIXED, "servers": [{"url": "https://prod.example.com/somewhere-else"}]}
+    result = openapi._audit(url, spec, _opts(base_path="/api/v1/"))
+    assert result["status"] == "pass", result["issues"]
+    assert "GET /api/v1/health" in seen
+    assert any("from `api.base_path`" in n for n in result["notes"])
+
+
+def test_a_url_that_already_ends_in_the_prefix_is_not_prefixed_twice(api_under_prefix):
+    url, seen = api_under_prefix
+    result = openapi._audit(f"{url}/api/v1", PREFIXED, _opts())
+    assert result["status"] == "pass", result["issues"]
+    assert "GET /api/v1/health" in seen
+    assert not any("probed under" in n for n in result["notes"])
+
+
+def test_a_route_that_is_gone_is_named_with_its_prefix(api_under_prefix):
+    url, _ = api_under_prefix
+    spec = {**PREFIXED, "paths": {"/health": {"get": {}}, "/orders": {"get": {}}}}
+    result = openapi._audit(url, spec, _opts())
+    assert result["issues"] == ["`/api/v1/orders` is documented but the API returns 404, so the route is gone"]
+    report = openapi._build_markdown_report(result)
+    assert f"| `/orders` | `GET {url}/api/v1/orders` | ❌ 404 |" in report
+
+
+@pytest.mark.parametrize(
+    ("document", "expected"),
+    [
+        ({"swagger": "2.0", "basePath": "/v2/"}, ("/v2", "the spec's `basePath`")),
+        ({"servers": [{"url": "https://api.example.com/v1"}]}, ("/v1", "the spec's `servers[0].url`")),
+        ({"servers": [{"url": "https://api.example.com"}]}, ("", "")),
+        ({"servers": [{"url": "/"}]}, ("", "")),
+        ({"servers": [{"url": "https://{region}.example.com/{version}",
+                       "variables": {"region": {"default": "eu"}, "version": {"default": "v3"}}}]},
+         ("/v3", "the spec's `servers[0].url`")),
+        ({"servers": [{"url": "https://api.example.com/{version}"}]}, ("", "")),
+        ({"servers": "nonsense"}, ("", "")),
+        ({}, ("", "")),
+    ],
+)
+def test_the_prefix_a_spec_declares(document, expected):
+    assert openapi._server_prefix(document) == expected
+
+
+def test_base_path_is_read_from_config(write_config):
+    write_config("api:\n  base_path: /api/v1\n")
+    assert openapi._resolve_options(openapi._parse_args([]))["base_path"] == "/api/v1"

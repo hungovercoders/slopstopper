@@ -31,6 +31,7 @@
 | `ss-reliability-core-web-vitals.yml` | `task ss:reliability:cwv -- <URL>` | `slopstopper run reliability:cwv <URL>` | ✓ | ✓ | – |
 | `ss-reliability-seo-check.yml` | `task ss:reliability:seo -- <URL>` | `slopstopper run reliability:seo <URL>` | ✓ | ✓ | – |
 | `ss-reliability-llms-txt-check.yml` | `task ss:reliability:llms-txt -- <URL>` | `slopstopper run reliability:llms-txt <URL>` | ✓ | ✓ | – |
+| `ss-reliability-agent-markdown-check.yml` | `task ss:reliability:agent-markdown -- <URL>` | `slopstopper run reliability:agent-markdown <URL>` | ✓ | ✓ | – |
 | `ss-reliability-robots-txt-check.yml` | `task ss:reliability:robots-txt -- <URL>` | `slopstopper run reliability:robots-txt <URL>` | ✓ | ✓ | – |
 | `ss-reliability-sitemap-check.yml` | `task ss:reliability:sitemap -- <URL>` | `slopstopper run reliability:sitemap <URL>` | ✓ | ✓ | – |
 | `ss-reliability-broken-links-check.yml` | `task ss:reliability:broken-links -- <URL>` | `slopstopper run reliability:broken-links <URL>` | ✓ | ✓ | – |

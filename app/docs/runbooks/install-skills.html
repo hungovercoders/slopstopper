@@ -11,6 +11,7 @@
     <meta name="author" content="SlopStopper">
     <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity: <link rel="canonical"> declares URL identity for SEO; it loads no subresource so SRI is structurally inapplicable -->
     <link rel="canonical" href="https://slopstopper.dev/docs/runbooks/install-skills.html">
+    <link rel="alternate" type="text/markdown" href="install-skills.html.md">
 
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://slopstopper.dev/docs/runbooks/install-skills.html">
@@ -75,7 +76,7 @@
 <div class="lesson-table-wrap" tabindex="0"><table class="lesson-table">
   <thead><tr><th>Skill</th><th>Triggered by prompts like…</th></tr></thead>
   <tbody>
-    <tr><td><a href="https://github.com/hungovercoders/slopstopper/blob/main/.claude/skills/slopstopper-install/SKILL.md" rel="noopener noreferrer"><code>slopstopper-install</code></a></td><td>"add slopstopper to this repo", "install the slopstopper quality suite", "refresh slopstopper", "upgrade slopstopper", "pull in new slopstopper checks"</td></tr>
+    <tr><td><a href="https://github.com/hungovercoders/slopstopper/blob/main/.claude/skills/slopstopper-install/SKILL.md" rel="noopener noreferrer"><code>slopstopper-install</code></a></td><td>"add slopstopper to this repo", "install the slopstopper quality suite", "refresh slopstopper", "upgrade slopstopper", "pull in new slopstopper checks", "make the slopstopper checks required"</td></tr>
     <tr><td><a href="https://github.com/hungovercoders/slopstopper/blob/main/.claude/skills/slopstopper-triage/SKILL.md" rel="noopener noreferrer"><code>slopstopper-triage</code></a></td><td>"fix this failing slopstopper check", "the complexity check is failing", "diagnose this DAST alert", "this check is wrong, raise it upstream"</td></tr>
   </tbody>
 </table></div>
@@ -148,13 +149,14 @@ bash install-skill.sh</code></pre></div>
     <li><a href="index.html">Runbooks</a></li>
     <li><a href="install.html">Adopting SlopStopper</a></li>
     <li><a href="install-skills.html" aria-current="page">Install the SlopStopper Claude Code skills</a></li>
+    <li><a href="ruleset.html">Require the checks before a merge</a></li>
     <li><a href="upgrade-cli.html">Upgrade the pinned slopstopper-cli</a></li>
   </ul>
 </nav>
     </main>
     <footer>
         <p>SlopStopper is open source. <a href="https://github.com/hungovercoders/slopstopper" rel="noopener noreferrer">View the repository on GitHub</a>.</p>
-        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics. No cookies, no tracking scripts, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
+        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics and measures page views and load times with its Web Analytics. No cookies, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
     </footer>
     <script src="../../copy.js" defer></script>
 </body>

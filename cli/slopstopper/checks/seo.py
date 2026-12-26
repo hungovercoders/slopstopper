@@ -10,10 +10,17 @@ and SEO indexers rely on. It complements `reliability:cwv`, because
 Lighthouse's SEO category covers core SEO but does not flag missing
 OpenGraph or Twitter tags.
 
+It also asserts the page's content is in the HTML the server sends. The
+browser checks run scripts, so a page that is empty until JavaScript
+runs passes them, while a client that runs none (most AI agents, some
+crawlers, every link-preview fetcher) reads an empty shell. The visible
+text of the served HTML, measured inside `<main>` when the page has one,
+must reach `min_text_chars`.
+
 CLI surface:
   slopstopper run reliability:seo -- --url URL [--pages /,/blog]
         [--no-require-og-image] [--no-verify-og-image]
-        [--og-image-base http://localhost:8080]
+        [--og-image-base http://localhost:8080] [--min-text-chars N]
 
 Stdlib-only (urllib + HTMLParser). Writes
 .ss/reports/seo/seo-metatags-report.{md,json}.
@@ -26,10 +33,12 @@ Configuration (.slopstopper.yml, all optional):
       coverage:
         pr: changed     # see slopstopper.discovery for the resolution order
         main: sitemap
+      seo:
+        min_text_chars: 50    # served text a page must carry; 0 turns it off
 
 Env-var equivalents the CLI also honours (precedence: flag > env > config > "/"):
   SEO_TEST_URL, SEO_PAGES, SEO_REQUIRE_OG_IMAGE, SEO_VERIFY_OG_IMAGE,
-  SEO_OG_IMAGE_BASE.
+  SEO_OG_IMAGE_BASE, SEO_MIN_TEXT_CHARS.
 
 See .slopstopper.yml.example for the canonical schema.
 
@@ -50,13 +59,19 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Optional
 
-from slopstopper import discovery, output
-from slopstopper.checks import _http, _report
+from slopstopper import config, discovery, output
+from slopstopper.checks import _http, _pagetext, _report
 from slopstopper.checks._contract import refuse_unsafe_url
 
 REPORT_DIR = Path(".ss/reports/seo")
 REPORT_MD = REPORT_DIR / "seo-metatags-report.md"
 USER_AGENT = "SlopStopper-SEO-Check/1.0"
+# Non-space characters of visible text a served page must carry: about a
+# sentence. Low on purpose: it separates a page with nothing to read (an
+# empty shell, a "Loading…") from a page, and passes a short one.
+# Characters, not words, so a language written without spaces between
+# words is measured the same way.
+DEFAULT_MIN_TEXT_CHARS = 50
 
 # Consumed by `slopstopper emit reliability:seo --target pr-comment`.
 # Discriminator `🔎 SEO` matches both the pre-flip JS heading
@@ -79,11 +94,21 @@ _LABEL = "SEO check"
 
 # ── HTML parser: only walks the <head>, captures meta/title/link ─
 
+# What a document's head can hold. The `<head>` and `<body>` tags are both
+# optional in HTML, and minifiers drop them, so on a page that writes no
+# `<head>` the head is everything up to the first element that is not one
+# of these. A `<noscript>` there may hold others (a tracking pixel).
+_HEAD_ELEMENTS = frozenset(
+    {"html", "head", "title", "meta", "link", "style", "script", "base", "noscript", "template"}
+)
+
 
 class HeadParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
-        self.in_head = False
+        self.in_head = True
+        self.explicit_head = False
+        self.noscript_depth = 0
         self.in_title = False
         self.title: Optional[str] = None
         self.metas: list[dict[str, str]] = []
@@ -91,8 +116,13 @@ class HeadParser(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
         if tag == "head":
+            self.explicit_head = True
             self.in_head = True
             return
+        if tag == "noscript":
+            self.noscript_depth += 1
+        elif tag not in _HEAD_ELEMENTS and not self.explicit_head and not self.noscript_depth:
+            self.in_head = False
         if not self.in_head:
             return
         a = {k: v or "" for k, v in attrs}
@@ -106,6 +136,8 @@ class HeadParser(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "head":
             self.in_head = False
+        elif tag == "noscript":
+            self.noscript_depth = max(0, self.noscript_depth - 1)
         elif tag == "title":
             self.in_title = False
 
@@ -144,6 +176,17 @@ def _get_meta(metas: list[dict[str, str]], key_attr: str, key_value: str) -> Opt
     return None
 
 
+def _social(metas: list[dict[str, str]], key: str) -> Optional[str]:
+    """An OpenGraph or Twitter Card value. OpenGraph specifies `property=`
+    and X documents `name=`, but pages use either for both and the
+    crawlers read either, so a tag under the other attribute is present."""
+    for attr in ("property", "name"):
+        value = _get_meta(metas, attr, key)
+        if value:
+            return value
+    return None
+
+
 def _get_link(links: list[dict[str, str]], rel: str) -> Optional[str]:
     for link in links:
         if link.get("rel", "").lower() == rel.lower():
@@ -161,15 +204,15 @@ def _collect_tags(parser: HeadParser) -> dict[str, str]:
         "description": _value_or_empty(_get_meta(parser.metas, "name", "description")),
         "canonical": _value_or_empty(_get_link(parser.links, "canonical")),
         "viewport": _value_or_empty(_get_meta(parser.metas, "name", "viewport")),
-        "og:type": _value_or_empty(_get_meta(parser.metas, "property", "og:type")),
-        "og:title": _value_or_empty(_get_meta(parser.metas, "property", "og:title")),
-        "og:description": _value_or_empty(_get_meta(parser.metas, "property", "og:description")),
-        "og:url": _value_or_empty(_get_meta(parser.metas, "property", "og:url")),
-        "og:image": _value_or_empty(_get_meta(parser.metas, "property", "og:image")),
-        "twitter:card": _value_or_empty(_get_meta(parser.metas, "name", "twitter:card")),
-        "twitter:title": _value_or_empty(_get_meta(parser.metas, "name", "twitter:title")),
-        "twitter:description": _value_or_empty(_get_meta(parser.metas, "name", "twitter:description")),
-        "twitter:image": _value_or_empty(_get_meta(parser.metas, "name", "twitter:image")),
+        "og:type": _value_or_empty(_social(parser.metas, "og:type")),
+        "og:title": _value_or_empty(_social(parser.metas, "og:title")),
+        "og:description": _value_or_empty(_social(parser.metas, "og:description")),
+        "og:url": _value_or_empty(_social(parser.metas, "og:url")),
+        "og:image": _value_or_empty(_social(parser.metas, "og:image")),
+        "twitter:card": _value_or_empty(_social(parser.metas, "twitter:card")),
+        "twitter:title": _value_or_empty(_social(parser.metas, "twitter:title")),
+        "twitter:description": _value_or_empty(_social(parser.metas, "twitter:description")),
+        "twitter:image": _value_or_empty(_social(parser.metas, "twitter:image")),
     }
 
 
@@ -215,6 +258,21 @@ def _validate_twitter_tags(
         issues.append("Missing twitter:image")
 
 
+def _is_absolute_http(url: str) -> bool:
+    parsed = urllib.parse.urlparse(url.strip())
+    return parsed.scheme.lower() in _http.ALLOWED_SCHEMES and bool(parsed.netloc)
+
+
+def _validate_urls(tags: dict[str, str], issues: list[str], notes: list[str]) -> None:
+    """A share crawler reads these tags away from the page, with nothing to
+    resolve a relative URL against, so `og.png` is no image at all."""
+    for key in ("og:url", "og:image", "twitter:image"):
+        if tags[key] and not _is_absolute_http(tags[key]):
+            issues.append(f"{key} is not an absolute http(s) URL: {tags[key]!r}")
+    if tags["canonical"] and not _is_absolute_http(tags["canonical"]):
+        notes.append(f"canonical is {tags['canonical']!r}; search engines recommend an absolute URL")
+
+
 def _rewrite_origin(url: str, new_base: str) -> str:
     src = urllib.parse.urlparse(url)
     new = urllib.parse.urlparse(new_base)
@@ -233,24 +291,86 @@ def _maybe_rewrite_og_image(og_image_abs: str, og_image_base: Optional[str]) -> 
     return _rewrite_origin(og_image_abs, og_image_base), True
 
 
-def _verify_og_image(
-    tags: dict[str, str],
-    page_url: str,
-    og_image_base: Optional[str],
-    issues: list[str],
-) -> dict:
-    og_image_abs = urllib.parse.urljoin(page_url, tags["og:image"])
-    head_url, rewritten = _maybe_rewrite_og_image(og_image_abs, og_image_base)
+def _verify_image(key: str, url: str, og_image_base: Optional[str], issues: list[str]) -> dict:
+    """HEAD the share image a tag names; an unreachable one is an issue."""
+    head_url, rewritten = _maybe_rewrite_og_image(url, og_image_base)
     ok, detail = _head_ok(head_url)
     if not ok:
-        via = f" (origin-rewritten from {og_image_abs})" if rewritten else ""
-        issues.append(f"og:image not reachable ({head_url}){via}: {detail}")
+        via = f" (origin-rewritten from {url})" if rewritten else ""
+        issues.append(f"{key} not reachable ({head_url}){via}: {detail}")
     return {
         "url": head_url,
-        "original_url": og_image_abs if rewritten else None,
+        "original_url": url if rewritten else None,
         "ok": ok,
         "detail": detail,
     }
+
+
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _local_build_origin(page_url: str, tags: dict[str, str]) -> Optional[str]:
+    """The origin to fetch the site's own share image from on a local run.
+
+    A built site names its share image by its production URL. Audited on
+    localhost, the image to verify is the one in the build, which
+    production may not carry yet; fetching production would judge the
+    last deploy. So when the URL under test is a loopback address, an
+    image on the origin the page itself declares (`og:url`, canonical) is
+    requested from the build. An image on any other origin (a CDN) is
+    fetched where it is, as is every image on a deployed run.
+    """
+    under_test = urllib.parse.urlparse(page_url)
+    if under_test.hostname not in _LOOPBACK_HOSTS:
+        return None
+    return f"{under_test.scheme}://{under_test.netloc}"
+
+
+def _declared_hosts(tags: dict[str, str]) -> set[str]:
+    hosts = {urllib.parse.urlparse(tags[key].strip()).netloc.lower() for key in ("og:url", "canonical")}
+    return hosts - {""}
+
+
+def _verify_images(
+    tags: dict[str, str], og_image_base: Optional[str], issues: list[str], page_url: str = ""
+) -> Optional[dict]:
+    """Fetch `og:image`, and `twitter:image` where it names another file.
+    Returns the og:image result for the report. A URL that is not absolute
+    is already an issue and is not requested."""
+    og_image = tags["og:image"].strip()
+    twitter_image = tags["twitter:image"].strip()
+    local = _local_build_origin(page_url, tags)
+    own_hosts = _declared_hosts(tags)
+
+    def base_for(url: str) -> Optional[str]:
+        if og_image_base:
+            return og_image_base
+        return local if urllib.parse.urlparse(url).netloc.lower() in own_hosts else None
+
+    og_check: Optional[dict] = None
+    if _is_absolute_http(og_image):
+        og_check = _verify_image("og:image", og_image, base_for(og_image), issues)
+    if _is_absolute_http(twitter_image) and twitter_image != og_image:
+        _verify_image("twitter:image", twitter_image, base_for(twitter_image), issues)
+    return og_check
+
+
+def _validate_served_content(body: str, min_text_chars: int, issues: list[str], notes: list[str]) -> dict:
+    """Is the page's content in the HTML itself? Returns `{chars, where, h1}`
+    for the report: the count that was measured and where."""
+    found = _pagetext.visible_text(body)
+    in_main = found["main_chars"] is not None
+    chars = found["main_chars"] if in_main else found["chars"]
+    where = "<main>" if in_main else "the page"
+    if min_text_chars > 0 and chars < min_text_chars:
+        issues.append(
+            f"Served HTML carries {chars} characters of visible text in {where} (floor {min_text_chars}): "
+            "the content is not in the HTML the server sends, so a client that runs no JavaScript "
+            "(most AI agents, some crawlers) reads an empty page"
+        )
+    if not found["h1"]:
+        notes.append("No `<h1>` in the served HTML")
+    return {"chars": chars, "where": where, "h1": found["h1"]}
 
 
 def _check_page(
@@ -259,6 +379,7 @@ def _check_page(
     require_og_image: bool,
     verify_og_image: bool,
     og_image_base: Optional[str] = None,
+    min_text_chars: int = DEFAULT_MIN_TEXT_CHARS,
 ) -> dict:
     page_url = urllib.parse.urljoin(base.rstrip("/") + "/", path.lstrip("/"))
     issues: list[str] = []
@@ -285,10 +406,12 @@ def _check_page(
     _validate_core_tags(tags, issues, notes)
     _validate_open_graph_tags(tags, issues, require_og_image)
     _validate_twitter_tags(tags, issues, notes, require_og_image)
+    _validate_urls(tags, issues, notes)
+    content = _validate_served_content(body, min_text_chars, issues, notes) if "text/html" in ctype.lower() else None
 
     image_check: Optional[dict] = None
-    if tags["og:image"] and verify_og_image:
-        image_check = _verify_og_image(tags, page_url, og_image_base, issues)
+    if verify_og_image:
+        image_check = _verify_images(tags, og_image_base, issues, page_url)
 
     return {
         "url": page_url,
@@ -297,6 +420,7 @@ def _check_page(
         "notes": notes,
         "tags": tags,
         "image_check": image_check,
+        "content": content,
     }
 
 
@@ -329,7 +453,7 @@ def _append_image_check(lines: list[str], image_check: dict) -> None:
     lines.append(f"**og:image fetch:** {icon} `{image_check['url']}` ({image_check['detail']})")
     if image_check.get("original_url"):
         lines.append(
-            f"  _(origin rewritten from `{image_check['original_url']}` via `SEO_OG_IMAGE_BASE`)_"
+            f"  _(the page names `{image_check['original_url']}`; fetched from the build under test)_"
         )
     lines.append("")
 
@@ -342,6 +466,10 @@ def _append_page_markdown(lines: list[str], result: dict) -> None:
         _append_issues(lines, result["issues"])
     if result.get("notes"):
         _append_notes(lines, result["notes"])
+    if result.get("content"):
+        content = result["content"]
+        lines.append(f"**Served text:** {content['chars']} characters in {content['where']} (no JavaScript run)")
+        lines.append("")
     if result.get("tags"):
         _append_tags(lines, result["tags"])
     if result.get("image_check"):
@@ -366,9 +494,18 @@ def _build_markdown_report(results: list[dict], base: str, overall_pass: bool) -
         "- **Missing tag** → add it to the page's `<head>`. See [docs/reliability/SEO.md](../../../docs/reliability/SEO.md) for the full required set."
     )
     lines.append(
-        "- **og:image not reachable** → confirm the URL is absolute, same-origin (or CORS-allowed for crawlers), and returns `image/*` content type."
+        "- **og:image / twitter:image not reachable** → the URL must answer 200 with an `image/*` content type to a crawler that is not signed in."
+    )
+    lines.append(
+        "- **Not an absolute http(s) URL** → write `og:url`, `og:image` and `twitter:image` in full (`https://your-site/og.png`). A share crawler has no page to resolve `og.png` against."
     )
     lines.append("- **Title / description too long** → trim to keep search-result snippets readable.")
+    lines.append(
+        "- **Served HTML carries too little text** → the page is built in the browser. Render its content on "
+        "the server or at build time (static generation, server-side rendering, prerendering), so the HTML "
+        "holds it. A page that is an app by design, with nothing to read: leave it out of `pages.seo`, or "
+        "lower `reliability.seo.min_text_chars` (0 turns the floor off)."
+    )
     lines.append("")
     return "\n".join(lines) + "\n"
 
@@ -425,8 +562,27 @@ def _parse_args(args: list[str] | None) -> argparse.Namespace:
         default=None,
         help="Rewrite og:image origin to this base before HEAD",
     )
+    p.add_argument(
+        "--min-text-chars",
+        type=int,
+        default=None,
+        help=f"Visible text a served page must carry, in characters (default {DEFAULT_MIN_TEXT_CHARS}; 0 turns it off)",
+    )
     p.add_argument("--help", "-h", action="help")
     return p.parse_args(args or [])
+
+
+def _resolve_min_text_chars(flag: int | None) -> int:
+    """Flag, then SEO_MIN_TEXT_CHARS, then `reliability.seo.min_text_chars`,
+    then the default. A value that is not a whole number is the default."""
+    if flag is not None:
+        return max(0, flag)
+    raw = os.environ.get("SEO_MIN_TEXT_CHARS", "").strip() or config.get("reliability.seo.min_text_chars")
+    try:
+        return max(0, int(str(raw).strip())) if raw is not None else DEFAULT_MIN_TEXT_CHARS
+    except ValueError:
+        output.info(f"reliability.seo.min_text_chars: {raw!r} is not a whole number; using {DEFAULT_MIN_TEXT_CHARS}.")
+        return DEFAULT_MIN_TEXT_CHARS
 
 
 def _env_enabled(name: str) -> bool:
@@ -450,8 +606,8 @@ def _discover_pages() -> str | None:
 
 def _resolve_pages(parsed_pages: str | None) -> list[str]:
     """Pick the pages list using flag → env → discovery → default order."""
-    raw = parsed_pages or os.environ.get("SEO_PAGES")
-    if raw is None:
+    raw = parsed_pages or os.environ.get("SEO_PAGES", "").strip()
+    if not raw:  # unset, or set to "" by a workflow whose discovery step was skipped
         raw = _discover_pages()
     if not raw:
         return ["/"]
@@ -476,6 +632,7 @@ def run(args: list[str] | None = None) -> int:
     verify_og_image = not parsed.no_verify_og_image and _env_enabled("SEO_VERIFY_OG_IMAGE")
     og_image_base = parsed.og_image_base or os.environ.get("SEO_OG_IMAGE_BASE", "").strip() or None
     pages = _resolve_pages(parsed.pages)
+    min_text_chars = _resolve_min_text_chars(parsed.min_text_chars)
 
     output.status("🔎", f"SEO metatag audit against: {url}")
     output._emit(f"   Pages: {', '.join(pages)}")
@@ -485,7 +642,7 @@ def run(args: list[str] | None = None) -> int:
 
     try:
         results = [
-            _check_page(url, p, require_og_image, verify_og_image, og_image_base) for p in pages
+            _check_page(url, p, require_og_image, verify_og_image, og_image_base, min_text_chars) for p in pages
         ]
     except ValueError as e:
         # A bad input the up-front URL guard couldn't see (a configured path

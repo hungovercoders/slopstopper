@@ -33,7 +33,8 @@ already-mounted report directory rather than adding a second bind mount
 (ZAP only sees `/zap/wrk/`), and removed afterwards. `.zap/rules.tsv` is
 staged the same way, reduced to its plugin-id rows: zap-baseline.py reads
 column 1 as an integer, so an alert ref such as `10055-5` would crash the
-scan. Alert refs are applied by the gate alone.
+scan. Alert refs are applied by the gate alone, and so are rows limited
+to a path by a fourth field (ZAP would apply those everywhere).
 
 Configuration (.slopstopper.yml):
 
@@ -74,8 +75,10 @@ import os
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import time
+import urllib.parse
 from pathlib import Path
 
 from slopstopper import config, dast_gate, output
@@ -141,21 +144,33 @@ def _docker_available() -> bool:
     return shutil.which("docker") is not None
 
 
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
 def _target_is_localhost(target: str) -> bool:
-    return "localhost" in target or target.startswith("http://127.0.0.1")
+    """Whether the URL's host is this machine. Read from the hostname, so
+    `https://example.com/localhost` and `notlocalhost.example` are not."""
+    try:
+        host = (urllib.parse.urlsplit(target).hostname or "").lower()
+    except ValueError:
+        return False
+    return host in LOCAL_HOSTS or host.endswith(".localhost")
 
 
 def _localhost_responding(url: str = "http://localhost:8080") -> bool:
+    """Whether something is listening on the URL's host and port.
+
+    A TCP connect, not a request: a JSON API whose `/` answers 404 is
+    listening, and a request for its root would say otherwise.
+    """
     try:
-        subprocess.run(
-            ["curl", "-sf", url],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=5,
-        )
-        return True
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError):
+        host = urllib.parse.urlsplit(url).hostname or "localhost"
+    except ValueError:
+        return False
+    try:
+        with socket.create_connection((host, int(_target_port(url))), timeout=5):
+            return True
+    except (OSError, ValueError):
         return False
 
 
@@ -163,16 +178,23 @@ def _target_port(target: str) -> str:
     """The explicit port in a URL, else 8080: where `slopstopper serve` and the
     bundled server.js listen, and what a portless localhost target has always
     meant here."""
-    m = re.match(r"https?://[^:/]+:(\d+)", target)
-    return m.group(1) if m else "8080"
+    try:
+        port = urllib.parse.urlsplit(target).port
+    except ValueError:
+        port = None
+    return str(port) if port else "8080"
 
 
 def _with_port(target: str) -> str:
     """The target with its port made explicit, so the probe, the fallback
     server and the Docker rewrite all agree on one."""
-    if re.match(r"https?://[^:/]+:\d+", target):
+    parts = urllib.parse.urlsplit(target)
+    try:
+        if parts.port:
+            return target
+    except ValueError:
         return target
-    return re.sub(r"^(https?://[^:/]+)", rf"\1:{_target_port(target)}", target)
+    return parts._replace(netloc=f"{parts.netloc}:{_target_port(target)}").geturl()
 
 
 def _start_local_server(target: str = DEFAULT_TARGET) -> subprocess.Popen | None:
@@ -198,13 +220,18 @@ def _docker_host_target(target: str) -> str:
     """Translate a localhost URL to one routable from inside the ZAP container.
 
     Docker Desktop on macOS routes via the magic host.docker.internal name;
-    everywhere else uses the Linux bridge gateway 172.17.0.1.
+    everywhere else uses the Linux bridge gateway 172.17.0.1. The path and
+    query are kept: `http://localhost:8080/api/v1` is scanned at `/api/v1`,
+    not at the root.
     """
     if platform.system() == "Darwin":
         host = "host.docker.internal"
     else:
         host = "172.17.0.1"
-    return f"http://{host}:{_target_port(target)}"
+    parts = urllib.parse.urlsplit(target)
+    path = parts.path if parts.path not in ("", "/") else ""
+    query = f"?{parts.query}" if parts.query else ""
+    return f"http://{host}:{_target_port(target)}{path}{query}"
 
 
 # ── OpenAPI spec resolution ──────────────────────────────────────
@@ -244,6 +271,18 @@ def _stage_spec_file(spec: str) -> str | None:
     return f"/zap/wrk/{staged.name}"
 
 
+def _spec_for_container(spec: str | None) -> str | None:
+    """The spec as ZAP can read it from inside its container: a local file
+    staged into the mounted report dir, a localhost URL pointed at the
+    Docker host, any other URL as it is. None for no spec, or for a file
+    that does not exist."""
+    if not spec:
+        return None
+    if not _spec_is_url(spec):
+        return _stage_spec_file(spec)
+    return _docker_host_target(spec) if _target_is_localhost(spec) else spec
+
+
 def _cleanup_staged_spec() -> None:
     for path in REPORT_DIR.glob(f"{STAGED_SPEC_NAME}.*"):
         path.unlink(missing_ok=True)
@@ -256,7 +295,8 @@ def _stage_zap_rules(rules_file: Path = dast_gate.ZAP_RULES_FILE) -> str | None:
     """Stage the plugin-id rows of .zap/rules.tsv for ZAP's `-c`.
 
     Returns the container-side file name, or None when the file is absent
-    or holds no plugin-id row (alert refs such as `10055-5` are the gate's).
+    or holds no plugin-id row. Alert refs such as `10055-5` and rows limited
+    to a path are the gate's: ZAP would apply a path-limited row everywhere.
     """
     if not rules_file.exists():
         return None
@@ -265,7 +305,7 @@ def _stage_zap_rules(rules_file: Path = dast_gate.ZAP_RULES_FILE) -> str | None:
     # that int() rejects, which would reproduce the crash this prevents.
     rows = [
         line for line in rules_file.read_text().splitlines()
-        if _PLUGIN_ID.fullmatch(line.split("\t", 1)[0].strip())
+        if _PLUGIN_ID.fullmatch(line.split("\t", 1)[0].strip()) and dast_gate.rule_scope(line) is None
     ]
     if not rows:
         return None
@@ -426,10 +466,9 @@ def _build_md_report(data: dict, swallowed: list[dict] | None = None) -> str:
         md += _format_alert_section(info, "Informational Alerts", "ℹ️")
 
     md += "## Guidelines\n\n"
-    md += "- **High**: Must be addressed before merging\n"
-    md += "- **Medium**: Should be reviewed and addressed\n"
-    md += "- **Low**: Informational. Review when time allows\n"
-    md += "- Run `task dast -- <url>` locally to reproduce\n\n"
+    md += "- **High** and **Medium**: fail the check. Fix them, or record a reviewed false positive in `.zap/rules.tsv`\n"
+    md += "- **Low** and **Informational**: reported for review; they don't fail the check\n"
+    md += "- Run `task ss:security:dast -- <url>` locally to reproduce\n\n"
     md += "## More Information\n\n"
     md += "- Generated by [OWASP ZAP](https://www.zaproxy.org/)\n"
     md += "- Reports location: `.ss/reports/dast/`\n"
@@ -498,13 +537,11 @@ def run(args: list[str] | None = None) -> int:
     target = parsed.url_positional or parsed.target
     spec = _resolve_spec(parsed.spec)
 
-    scan_spec = spec
-    if spec and not _spec_is_url(spec):
-        scan_spec = _stage_spec_file(spec)
-        if scan_spec is None:
-            output.error(f"OpenAPI spec not found: {spec}")
-            output._emit("   Set api.openapi.spec to a file in the repo, or to a URL.")
-            return 2
+    scan_spec = _spec_for_container(spec)
+    if spec and scan_spec is None:
+        output.error(f"OpenAPI spec not found: {spec}")
+        output._emit("   Set api.openapi.spec to a file in the repo, or to a URL.")
+        return 2
 
     mode = "API scan (OpenAPI)" if spec else "baseline scan"
     output.status("🌐", f"Running DAST {mode} against {target}…")

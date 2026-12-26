@@ -36,7 +36,7 @@ All settings are controlled via environment variables. Defaults are deliberately
 
 | Variable | Default | Description |
 |---|---|---|
-| `ACCESSIBILITY_TEST_URL` | *(falls back to `SMOKE_TEST_URL` / `BASE_URL` / `localhost:8080`)* | Base URL to audit |
+| `ACCESSIBILITY_TEST_URL` | *(falls back to `SMOKE_TEST_URL`; required unless the URL is passed as an argument)* | Base URL to audit |
 | `ACCESSIBILITY_PAGES` | `/` | Comma-separated paths to audit, e.g. `/,/features.html,/tools.html` |
 | `ACCESSIBILITY_IMPACT` | `serious` | Minimum [axe impact level](https://github.com/dequelabs/axe-core/blob/develop/doc/API.md#axe-core-tags) to flag: `critical`, `serious`, `moderate`, `minor` |
 | `ACCESSIBILITY_THRESHOLD` | `0` | Maximum violations allowed before the check fails |

@@ -64,7 +64,7 @@ slopstopper run reliability:sitemap -- http://localhost:8099
 ✅ robots.txt is present and healthy.
   ✅ http://localhost:8099/llms.txt
 ✅ llms.txt is present and well-formed.
-  ✓  1 [chromium] › .ss/.run/tests/broken-links.spec.ts:27:7 › Broken Link Checks › internal links return successful responses (82ms)
+  ✓  1 [chromium] › .ss/.run/tests/broken-links.spec.ts:56:9 › Broken Link Checks › /: internal links return successful responses (82ms)
   1 passed (407ms)
 🗺️ sitemap completeness audit against: http://localhost:8099
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -169,8 +169,8 @@ slopstopper run reliability:broken-links -- http://localhost:8099
 ```
 
 ```
-  ✘  1 [chromium] › .ss/.run/tests/broken-links.spec.ts:27:7 › Broken Link Checks › internal links return successful responses (89ms)
-    Error: /missing.html returned 404
+  ✘  1 [chromium] › .ss/.run/tests/broken-links.spec.ts:56:9 › Broken Link Checks › /: internal links return successful responses (89ms)
+    Error: /missing.html returned 404 (linked from /)
   1 failed
 ```
 
@@ -227,6 +227,10 @@ two advisory notes when you want the files to mirror the site exactly.
   and why generating the files beats editing them
 - [Broken-link checks](../reliability/README.md#broken-link-checks) in
   the reliability README
+- [Markdown for agents](../reliability/AGENT_MARKDOWN.md): the check that
+  asks each page for a markdown version of itself, and the
+  [AI agents](../reliability/ROBOTS_TXT.md#ai-agents) table the robots.txt
+  report carries
 - [llmstxt.org](https://llmstxt.org/), the convention the map follows
 
 <details>

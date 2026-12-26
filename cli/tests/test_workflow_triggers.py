@@ -132,7 +132,7 @@ def test_every_expected_workflow_is_in_the_trigger_list(reacting):
 @pytest.mark.parametrize("reacting", LISTS)
 def test_the_trigger_list_names_no_workflow_that_does_not_exist(reacting):
     """A renamed workflow leaves a dead entry behind, which is just as silent."""
-    known = {_workflow_name(p) for p in WORKFLOWS_DIR.glob("ss-*.yml")}
+    known = {_workflow_name(p) for p in WORKFLOWS_DIR.glob("*.yml")}
     unknown = [n for n in _trigger_list(WORKFLOWS_DIR / reacting) if n not in known]
     assert not unknown, (
         f"{reacting} triggers on workflows that no longer exist under these names: {unknown}"
@@ -195,3 +195,90 @@ def test_no_schedule_fires_on_the_hour():
         and re.search(r"- cron: *['\"]0 ", path.read_text(encoding="utf-8"))
     ]
     assert on_the_hour == []
+
+
+# This repo's own workflows have no check of theirs to raise an issue, so
+# a red nightly or a failed PyPI publish is heard of only through the tracker.
+OWN_WORKFLOWS = ["ci-cli.yml", "ss-release.yml", "release-please.yml"]
+
+
+@pytest.mark.parametrize("workflow", OWN_WORKFLOWS)
+def test_the_failure_tracker_watches_this_repos_own_workflows(workflow):
+    name = _workflow_name(WORKFLOWS_DIR / workflow)
+    assert name in _trigger_list(WORKFLOWS_DIR / "ss-workflow-failure-issue.yml"), (
+        f"{workflow} ({name}) can fail on main with no issue raised"
+    )
+
+
+def test_the_cli_tests_run_whatever_a_change_touches():
+    """A `paths:` filter went stale: the tests read install.sh, the skills,
+    the labeler and the site's pages, none of which were listed, so a PR
+    touching only those ran no tests."""
+    text = (WORKFLOWS_DIR / "ci-cli.yml").read_text(encoding="utf-8")
+    triggers = text[text.index("\non:\n"):text.index("\npermissions:")]
+    assert not re.search(r"^\s+paths(-ignore)?:", triggers, re.M)
+
+
+# ── the course's gate, run for real ──────────────────────────────
+
+
+def _gate(tmp_path: Path, event: str, changed: str | None) -> str:
+    """Run ci-cli.yml's gate step in a repo whose last commit changed
+    `changed`; returns the `run` output."""
+    import os
+    import subprocess
+
+    from tests.helpers import yaml_block
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                              cwd=tmp_path, check=True, capture_output=True, text=True).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    (tmp_path / "README.md").write_text("one\n")
+    git("add", "-A"); git("commit", "-qm", "first")
+    before = git("rev-parse", "HEAD")
+    if changed:
+        target = tmp_path / changed
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("x\n")
+        git("add", "-A"); git("commit", "-qm", "second")
+    else:
+        before = "0" * 40
+    out = tmp_path / "out"
+    out.write_text("")
+    script = tmp_path / "gate.sh"
+    script.write_text(yaml_block(WORKFLOWS_DIR / "ci-cli.yml", "run", step="Decide whether the course runs"))
+    subprocess.run(["bash", "-e", "-o", "pipefail", str(script)], cwd=tmp_path, check=True, capture_output=True,
+                   env={**os.environ, "EVENT_NAME": event, "BASE_REF": "main", "BEFORE": before,
+                        "SHA": git("rev-parse", "HEAD"), "GITHUB_OUTPUT": str(out)})
+    return out.read_text().strip()
+
+
+@pytest.mark.parametrize(
+    ("event", "changed", "expected"),
+    [
+        ("push", "cli/slopstopper/cli.py", "run=true"),
+        ("push", "docs/learn/01-start.md", "run=true"),
+        ("push", "Taskfile.ss.yml", "run=true"),
+        # The tests still run for these; the quarter-hour course does not.
+        ("push", "app/index.html", "run=false"),
+        ("push", ".github/dependabot.yml", "run=false"),
+        # A range git cannot read, and every event that is not a PR or a push.
+        ("push", None, "run=true"),
+        ("schedule", "app/index.html", "run=true"),
+        ("workflow_dispatch", "app/index.html", "run=true"),
+    ],
+)
+def test_the_course_runs_on_main_only_when_a_push_changed_what_a_lesson_runs(tmp_path, event, changed, expected):
+    assert _gate(tmp_path, event, changed) == expected
+
+
+def test_the_summary_renders_after_a_check_dispatched_on_a_pr_branch():
+    """Preview checks finish with the event `workflow_dispatch`. A summary
+    that renders only for `pull_request` runs stayed on ⏳ for ever."""
+    text = (WORKFLOWS_DIR / "ss-pr-summary.yml").read_text(encoding="utf-8")
+    condition = text[text.index("\n    if: >"):text.index("\n    runs-on:")]
+    assert "github.event.workflow_run.event == 'pull_request'" in condition
+    assert "github.event.workflow_run.event == 'workflow_dispatch'" in condition
+    assert "github.event.workflow_run.head_branch != github.event.repository.default_branch" in condition

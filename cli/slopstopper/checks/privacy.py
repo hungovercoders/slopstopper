@@ -27,9 +27,12 @@ Rules, each reported with what to add and where:
      (`observability.enabled: true`), the page mentions logs.
   4. Every third-party origin a fetch directive in the CSP source allows
      (`headers.source`, the same parse as `hygiene:csp-exceptions`) is
-     named on the page: its hostname, or any label of it that identifies
-     a service (`cdnjs` or `cloudflare` for cdnjs.cloudflare.com, `giscus`
-     for giscus.app, `google` for fonts.gstatic.com).
+     named on the page: its hostname, the name its domain is registered
+     under (`posthog` for us.i.posthog.com, `sentry` for
+     browser.sentry-cdn.com, `giscus` for giscus.app) or the operator a
+     known alias names (`google` for fonts.gstatic.com, `cdnjs` for
+     cdnjs.cloudflare.com). Never a subdomain label: "your browser" does
+     not name browser.sentry-cdn.com.
   5. The page carries a date (ISO or long form), so a stale statement
      shows its age.
 
@@ -111,10 +114,31 @@ FETCH_DIRECTIVES = {
     "frame-src", "child-src", "img-src", "style-src", "style-src-elem", "style-src-attr",
     "font-src", "media-src", "object-src", "worker-src", "manifest-src", "prefetch-src",
 }
-# Labels that don't identify a service, so `api.github.com` is known by `github`.
+# Words in a hyphenated domain that don't identify the service, so
+# `sentry-cdn.com` is known by `sentry`.
 GENERIC_LABELS = {"www", "api", "cdn", "static", "assets", "fonts", "js", "css", "img", "images", "media", "s", "m", "app", "apps", "edge"}
-# Service hostnames whose labels never say who runs them.
-SERVICE_ALIASES = {"gstatic": "google", "googleapis": "google", "googletagmanager": "google", "google-analytics": "google", "ggpht": "google"}
+# Domains whose own name never says who runs them.
+SERVICE_ALIASES = {
+    "gstatic": "google", "googleapis": "google", "googletagmanager": "google", "google-analytics": "google",
+    "ggpht": "google", "doubleclick": "google", "googlesyndication": "google", "ytimg": "youtube",
+    "cloudflareinsights": "cloudflare", "fbcdn": "facebook", "twimg": "twitter", "licdn": "linkedin",
+    "typekit": "adobe", "hsforms": "hubspot", "hs-scripts": "hubspot",
+    # A product known by its subdomain, keyed by the whole hostname.
+    "cdnjs.cloudflare.com": "cdnjs",
+}
+# Public suffixes of two labels, so `example.co.uk` is known by `example`
+# and not by `co`. Not the whole public suffix list: the common ones.
+TWO_LABEL_SUFFIXES = {
+    f"{second}.{tld}"
+    for tld, seconds in {
+        "uk": ("co", "org", "ac", "gov", "me", "net"), "au": ("com", "net", "org", "edu", "gov"),
+        "nz": ("co", "net", "org", "govt", "ac"), "jp": ("co", "ne", "or", "ac", "go"),
+        "br": ("com", "net", "org"), "in": ("co", "net", "org", "gov", "ac"), "za": ("co", "org", "net"),
+        "cn": ("com", "net", "org"), "kr": ("co", "or"), "mx": ("com", "org"), "sg": ("com", "org"),
+        "hk": ("com", "org"), "tr": ("com", "org"), "il": ("co", "org"), "ar": ("com",), "tw": ("com", "org"),
+    }.items()
+    for second in seconds
+}
 
 MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 # Full names and the usual abbreviations (`Sept` included), longest first so `September` is not read as `Sep` + `tember`.
@@ -265,14 +289,34 @@ def _hostname(origin: str) -> str:
     return host.removeprefix("*.")
 
 
+def _registrable_label(hostname: str) -> str:
+    """The label a domain is registered under: `posthog` in
+    `us.i.posthog.com`, `example` in `cdn.example.co.uk`."""
+    labels = hostname.split(".")
+    if len(labels) >= 3 and ".".join(labels[-2:]) in TWO_LABEL_SUFFIXES:
+        return labels[-3]
+    return labels[-2] if len(labels) >= 2 else labels[0]
+
+
 def _service_names(hostname: str) -> list[str]:
-    """The words a page can use for a hostname: every label that is not
-    generic and not the TLD, plus the operator an alias names. The first is
-    the most specific (`cdnjs` before `cloudflare`)."""
-    labels = hostname.split(".")[:-1]
-    names = [label for label in labels if label not in GENERIC_LABELS] or labels[:1]
-    names += [SERVICE_ALIASES[n] for n in names if n in SERVICE_ALIASES]
-    return names
+    """The words a page can use for a hostname: the name its domain is
+    registered under, that name without its generic parts (`sentry` for
+    `sentry-cdn`), and the operator an alias names.
+
+    Never a subdomain label. `browser.sentry-cdn.com`, `us.i.posthog.com`
+    and `analytics.acme-tracker.io` were each satisfied by a notice that
+    said "your browser", "contact us" and "we use no analytics".
+    """
+    label = _registrable_label(hostname)
+    names = [label]
+    parts = label.split("-")
+    specific = [part for part in parts if part not in GENERIC_LABELS]
+    if len(parts) > 1 and specific:
+        names += [" ".join(parts)]
+        if specific != parts:
+            names += ["-".join(specific), " ".join(specific)]
+    names += [SERVICE_ALIASES[key] for key in (label, hostname) if key in SERVICE_ALIASES]
+    return list(dict.fromkeys(names))
 
 
 def _short_name(hostname: str) -> str:
@@ -434,7 +478,7 @@ def _check_date(text: str, page: Path) -> list[dict]:
 def _evaluate(root: Path, page: Path, host_config: tuple[Path, str] | None, rules: list[dict]) -> tuple[list[dict], dict]:
     text = _page_text(page)
     names = [host_config[1]] if host_config else []
-    names += [str(n) for n in (config.get("privacy.hosts", []) or [])]
+    names += [str(n) for n in config.get_list("privacy.hosts")]
     origins = _third_party_origins(rules)
     logs_on = _logs_enabled(host_config[0]) if host_config else False
     rel = page.relative_to(root) if page.is_absolute() else page
@@ -509,7 +553,8 @@ def _print_results(issues: list[dict], summary: dict) -> None:
 
 def _missing_page(root: Path, host_config: tuple[Path, str] | None, configured: Path | None) -> int:
     if configured is not None:
-        where = f"`{configured.relative_to(root) if configured.is_absolute() else configured}`, the path privacy.page names"
+        rel = configured.relative_to(root) if configured.is_absolute() else configured
+        where = f"`{rel.as_posix()}`, the path privacy.page names"
     else:
         where = "any of `privacy.<ext>`, `privacy/index.<ext>`, `privacy/page.<ext>`, `privacy/+page.svelte` or `privacy/+page.md` (any directory except dependency, build and hidden ones)"
     host = host_config[1] if host_config else "the host"

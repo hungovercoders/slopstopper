@@ -41,10 +41,18 @@ class FakeNet:
         self.pages = pages
         self.heads = heads or {}
 
-    def fetch(self, url: str) -> tuple[int, str, str]:
-        if url in self.pages:
-            return self.pages[url]
-        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+    def fetch(self, url: str) -> _http.Response:
+        """A page is (status, content type, body), with an optional fourth
+        item: the URL a redirect led to, or a dict of response headers."""
+        if url not in self.pages:
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        status, ctype, body, *rest = self.pages[url]
+        extra = rest[0] if rest else None
+        if isinstance(extra, str):
+            status, ctype, body, *_ = self.pages[extra]
+        raw = body if isinstance(body, bytes) else body.encode("utf-8")
+        headers = extra if isinstance(extra, dict) else {}
+        return _http.Response(status, ctype, raw, extra if isinstance(extra, str) else url, headers)
 
     def head_ok(self, url: str) -> tuple[bool, str]:
         return self.heads.get(url, (False, "HTTP 404"))
@@ -209,7 +217,7 @@ def test_a_dead_entry_under_a_sub_path_is_probed_where_it_would_be_served(monkey
     base = "http://t/project"
     probed = []
     monkeypatch.setattr(sitemap, "_head_ok", lambda url: (probed.append(url), (False, "HTTP 404"))[1])
-    dead, _orphans = sitemap._diff_extra(base, {"/project/gone.html"}, True, [], [])
+    dead, _orphans = sitemap._diff_extra(base, {"/project/gone.html": "/project/gone.html"}, True, [], [])
     assert probed == [f"{base}/gone.html"]
     assert [d["path"] for d in dead] == ["/project/gone.html"]
 
@@ -219,9 +227,9 @@ def test_a_dead_entry_under_a_sub_path_is_probed_where_it_would_be_served(monkey
 
 def test_crawl_follows_internal_links_only(monkeypatch):
     FakeNet(_site()).install(monkeypatch)
-    crawled, capped = sitemap._crawl(BASE, 200, [])
-    assert crawled == {"/", "/a.html", "/b.html"}
-    assert capped is False
+    crawl = sitemap._crawl(BASE, 200, [])
+    assert crawl.pages == {"/", "/a.html", "/b.html"}
+    assert crawl.capped is False and crawl.start_ok is True
 
 
 def test_crawl_skips_non_html(monkeypatch):
@@ -229,8 +237,7 @@ def test_crawl_skips_non_html(monkeypatch):
     pages["http://t/data.json"] = (200, "application/json", "{}")
     pages["http://t/"] = (200, "text/html", HTML_INDEX + '<a href="/data.json">d</a>')
     FakeNet(pages).install(monkeypatch)
-    crawled, _ = sitemap._crawl(BASE, 200, [])
-    assert "/data.json" not in crawled
+    assert "/data.json" not in sitemap._crawl(BASE, 200, []).pages
 
 
 def test_crawl_respects_ignore_paths(monkeypatch):
@@ -238,15 +245,14 @@ def test_crawl_respects_ignore_paths(monkeypatch):
     pages["http://t/"] = (200, "text/html", HTML_INDEX + '<a href="/api/secret.html">s</a>')
     pages["http://t/api/secret.html"] = (200, "text/html", "x")
     FakeNet(pages).install(monkeypatch)
-    crawled, _ = sitemap._crawl(BASE, 200, ["/api/*"])
-    assert "/api/secret.html" not in crawled
+    assert "/api/secret.html" not in sitemap._crawl(BASE, 200, ["/api/*"]).pages
 
 
 def test_crawl_caps_at_max_pages(monkeypatch):
     FakeNet(_site()).install(monkeypatch)
-    crawled, capped = sitemap._crawl(BASE, 2, [])
-    assert capped is True
-    assert len(crawled) == 2
+    crawl = sitemap._crawl(BASE, 2, [])
+    assert crawl.capped is True
+    assert len(crawl.pages) == 2
 
 
 # ── sitemap collection ───────────────────────────────────────────
@@ -256,7 +262,7 @@ def test_collect_urlset(monkeypatch):
     FakeNet(_site()).install(monkeypatch)
     paths, err = sitemap._collect_sitemap(BASE, "http://t/sitemap.xml", set())
     assert err is None
-    assert paths == {"/", "/a.html", "/b.html"}
+    assert set(paths) == {"/", "/a.html", "/b.html"}
 
 
 def test_collect_sitemap_index_recurses(monkeypatch):
@@ -265,7 +271,7 @@ def test_collect_sitemap_index_recurses(monkeypatch):
     FakeNet(pages).install(monkeypatch)
     paths, err = sitemap._collect_sitemap(BASE, "http://t/sitemap.xml", set())
     assert err is None
-    assert paths == {"/", "/a.html", "/b.html"}
+    assert set(paths) == {"/", "/a.html", "/b.html"}
 
 
 def test_collect_sitemap_invalid_xml(monkeypatch):
@@ -487,3 +493,188 @@ def test_run_rejects_unsafe_url_scheme(monkeypatch, isolated_cwd, capsys):
     rc = sitemap.run(["--url", "file:///etc/passwd"])
     assert rc == 2
     assert "refuses scheme 'file'" in capsys.readouterr().out
+
+
+# ── the crawl sees what a browser sees ───────────────────────────
+
+HTML = "text/html; charset=utf-8"
+
+
+def _urlset(*paths: str) -> str:
+    locs = "".join(f"<url><loc>https://prod.example{path}</loc></url>" for path in paths)
+    return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{locs}</urlset>'
+
+
+def _pages(sitemap_body: str, **pages) -> dict:
+    return {"http://t/sitemap.xml": (200, "application/xml", sitemap_body), "http://t/llms.txt": (200, "text/plain", "# S\n"), **pages}
+
+
+def test_a_start_page_that_does_not_answer_is_a_failure_not_a_complete_sitemap(monkeypatch):
+    """`/` answered 503 and the sitemap was fine: zero pages were crawled
+    and the check reported the sitemap complete."""
+    result = _audit(monkeypatch, _pages(_urlset("/")))
+    assert result["status"] == "fail"
+    assert any("could not be crawled" in issue for issue in result["issues"])
+
+
+def test_relative_links_resolve_against_the_page_a_redirect_led_to(monkeypatch):
+    """`/docs` redirects to `/docs/`, whose `page.html` is `/docs/page.html`.
+    Joined against `/docs` it was requested as `/page.html`, a 404, and the
+    unlisted page was never found."""
+    pages = _pages(
+        _urlset("/", "/docs/"),
+        **{
+            "http://t/": (200, HTML, '<a href="/docs">Docs</a>'),
+            "http://t/docs": (200, HTML, "", "http://t/docs/"),
+            "http://t/docs/": (200, HTML, '<a href="page.html">A page</a>'),
+            "http://t/docs/page.html": (200, HTML, "<p>unlisted</p>"),
+        },
+    )
+    result = _audit(monkeypatch, pages)
+    assert result["missing_pages"] == ["/docs/page.html"], result
+
+
+def test_a_link_that_redirects_is_the_page_it_lands_on(monkeypatch):
+    """`/latest` → `/v2/`, and the sitemap lists `/v2/`. `/latest` is not a
+    page; demanding it in the sitemap would list a redirect."""
+    pages = _pages(
+        _urlset("/", "/v2/"),
+        **{
+            "http://t/": (200, HTML, '<a href="/latest">Latest</a>'),
+            "http://t/latest": (200, HTML, "", "http://t/v2/"),
+            "http://t/v2/": (200, HTML, '<a href="/">home</a>'),
+        },
+    )
+    result = _audit(monkeypatch, pages)
+    assert result["issues"] == [], result
+    assert result["crawled_count"] == 2
+
+
+def test_a_redirect_off_the_site_is_not_a_page_of_it(monkeypatch):
+    pages = _pages(
+        _urlset("/"),
+        **{
+            "http://t/": (200, HTML, '<a href="/out">Out</a>'),
+            "http://t/out": (200, HTML, "", "https://elsewhere.example/"),
+            "https://elsewhere.example/": (200, HTML, '<a href="/more">more</a>'),
+        },
+    )
+    result = _audit(monkeypatch, pages)
+    assert result["issues"] == [] and result["crawled_count"] == 1, result
+
+
+def test_an_unlinked_entry_is_probed_at_the_path_the_sitemap_wrote(monkeypatch):
+    """`<loc>…/landing/</loc>` was probed as `/landing`, which a host with
+    strict routing answers 404: a stale entry that is not stale."""
+    probed = []
+    pages = _pages(_urlset("/", "/landing/"), **{"http://t/": (200, HTML, "<p>home</p>")})
+    FakeNet(pages).install(monkeypatch)
+    monkeypatch.setattr(sitemap, "_head_ok", lambda url: (probed.append(url), (True, "HTTP 200"))[1])
+    result = sitemap._audit(BASE, "/sitemap.xml", "/llms.txt", 200, [], [], True, False)
+    assert probed == ["http://t/landing/"]
+    assert result["issues"] == [], result
+
+
+def test_the_crawl_stays_under_a_sub_path_base(monkeypatch):
+    """A project site's link to the host root leaves the site."""
+    base = "http://t/project"
+    pages = {
+        f"{base}/": (200, HTML, '<a href="/">the org</a> <a href="/project/a.html">A</a> <a href="/projects/x.html">X</a>'),
+        f"{base}/a.html": (200, HTML, "<p>a</p>"),
+        "http://t/": (200, HTML, '<a href="/other/">another project</a>'),
+        "http://t/projects/x.html": (200, HTML, "<p>not this site</p>"),
+        f"{base}/sitemap.xml": (200, "application/xml", _urlset("/project/", "/project/a.html")),
+        f"{base}/llms.txt": (200, "text/plain", "# S\n"),
+    }
+    FakeNet(pages).install(monkeypatch)
+    result = sitemap._audit(base, "/sitemap.xml", "/llms.txt", 200, [], [], True, False)
+    assert result["issues"] == [], result
+    assert result["crawled_count"] == 2
+
+
+def test_a_sub_path_site_passes_with_its_production_url_configured(monkeypatch, write_config):
+    """The page list other checks use is relative to `urls.production`'s
+    path. This check compares paths as they are served, so the sitemap's
+    must keep the sub-path the crawled ones carry."""
+    write_config("urls:\n  production: https://org.github.io/project\n")
+    base = "http://t/project"
+    pages = {
+        f"{base}/": (200, HTML, '<a href="/project/a.html">A</a>'),
+        f"{base}/a.html": (200, HTML, '<a href="/project/">home</a>'),
+        f"{base}/sitemap.xml": (200, "application/xml", _urlset("/project/", "/project/a.html")),
+        f"{base}/llms.txt": (200, "text/plain", "# S\n"),
+    }
+    FakeNet(pages).install(monkeypatch)
+    result = sitemap._audit(base, "/sitemap.xml", "/llms.txt", 200, [], [], True, False)
+    assert result["issues"] == [], result
+    assert result["crawled_count"] == 2 and result["sitemap_count"] == 2
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        (200, HTML, '<meta name="robots" content="noindex, follow"><p>thanks</p>'),
+        (200, HTML, '<meta name="ROBOTS" content="none">'),
+        (200, HTML, "<p>thanks</p>", {"x-robots-tag": "noindex"}),
+    ],
+    ids=["meta", "none", "header"],
+)
+def test_a_noindex_page_is_not_demanded_in_the_sitemap(monkeypatch, page):
+    """Listing it would be an error in Search Console."""
+    pages = _pages(_urlset("/"), **{"http://t/": (200, HTML, '<a href="/thanks.html">t</a>'), "http://t/thanks.html": page})
+    result = _audit(monkeypatch, pages)
+    assert result["issues"] == [], result
+    assert result["crawled_count"] == 1
+
+
+def test_a_noindex_page_still_has_its_links_followed(monkeypatch):
+    pages = _pages(
+        _urlset("/"),
+        **{
+            "http://t/": (200, HTML, '<a href="/hub.html">hub</a>'),
+            "http://t/hub.html": (200, HTML, '<meta name="robots" content="noindex"><a href="/deep.html">deep</a>'),
+            "http://t/deep.html": (200, HTML, "<p>deep</p>"),
+        },
+    )
+    assert _audit(monkeypatch, pages)["missing_pages"] == ["/deep.html"]
+
+
+def test_a_noindex_page_the_sitemap_lists_is_noted(monkeypatch):
+    pages = _pages(
+        _urlset("/", "/thanks.html"),
+        **{
+            "http://t/": (200, HTML, '<a href="/thanks.html">t</a>'),
+            "http://t/thanks.html": (200, HTML, '<meta name="robots" content="noindex">'),
+        },
+    )
+    result = _audit(monkeypatch, pages)
+    assert result["issues"] == [], result
+    assert any("noindex" in note and "/thanks.html" in note for note in result["notes"])
+
+
+def test_a_gzipped_child_sitemap_is_read(monkeypatch):
+    import gzip
+
+    index = (
+        '<?xml version="1.0"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        "<sitemap><loc>https://prod.example/sitemap-0.xml.gz</loc></sitemap></sitemapindex>"
+    )
+    pages = _pages(
+        index,
+        **{
+            "http://t/": (200, HTML, "<p>home</p>"),
+            "http://t/sitemap-0.xml.gz": (200, "application/gzip", gzip.compress(_urlset("/").encode())),
+        },
+    )
+    result = _audit(monkeypatch, pages)
+    assert result["issues"] == [] and result["sitemap_count"] == 1, result
+
+
+def test_a_sitemap_that_does_not_parse_is_named(monkeypatch):
+    index = (
+        '<?xml version="1.0"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        "<sitemap><loc>https://prod.example/sitemap-7.xml</loc></sitemap></sitemapindex>"
+    )
+    pages = _pages(index, **{"http://t/": (200, HTML, ""), "http://t/sitemap-7.xml": (200, "application/xml", "<urlset")})
+    result = _audit(monkeypatch, pages)
+    assert any(issue.startswith("/sitemap-7.xml: invalid sitemap XML") for issue in result["issues"]), result

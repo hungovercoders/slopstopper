@@ -11,6 +11,7 @@
     <meta name="author" content="SlopStopper">
     <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity: <link rel="canonical"> declares URL identity for SEO; it loads no subresource so SRI is structurally inapplicable -->
     <link rel="canonical" href="https://slopstopper.dev/docs/architecture/profiles.html">
+    <link rel="alternate" type="text/markdown" href="profiles.html.md">
 
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://slopstopper.dev/docs/architecture/profiles.html">
@@ -102,7 +103,7 @@
   <thead><tr><th>Profile</th><th>Shape</th><th>Drops</th></tr></thead>
   <tbody>
     <tr><td><code>ui</code> (default)</td><td>Serves HTML to a browser</td><td>Nothing while the repo has an API. With no API found, the four API checks are left out until one appears</td></tr>
-    <tr><td><code>api</code></td><td>JSON/gRPC endpoints, no pages</td><td>The nine browser checks. Keeps the API checks, CSP exceptions (APIs still set response headers) and DAST, via ZAP's OpenAPI mode</td></tr>
+    <tr><td><code>api</code></td><td>JSON/gRPC endpoints, no pages</td><td>The ten browser checks. Keeps the API checks, CSP exceptions (APIs still set response headers) and DAST, via ZAP's OpenAPI mode</td></tr>
     <tr><td><code>library</code></td><td>Library, CLI or package; nothing deployed</td><td>Everything that needs a URL</td></tr>
   </tbody>
 </table></div>
@@ -135,7 +136,7 @@ slopstopper profile show --json    # any of these as JSON, for a script or an ag
     </main>
     <footer>
         <p>SlopStopper is open source. <a href="https://github.com/hungovercoders/slopstopper" rel="noopener noreferrer">View the repository on GitHub</a>.</p>
-        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics. No cookies, no tracking scripts, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
+        <p class="footer-privacy">Hosted on Cloudflare, which keeps aggregate traffic statistics and measures page views and load times with its Web Analytics. No cookies, no per-request logs. <a href="../../privacy.html">Privacy</a></p>
     </footer>
     <script src="../../copy.js" defer></script>
 </body>

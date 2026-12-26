@@ -112,6 +112,7 @@ slopstopper checks list
      hygiene:entry-files         Entry-file budget + AGENTS.md-first routing check.
   💤 hygiene:openapi             OpenAPI spec drift audit (in-CLI implementation).
      reliability:accessibility   Accessibility audit (Playwright + axe-core wrapper).
+     reliability:agent-markdown  Markdown-for-agents audit (in-CLI implementation).
   💤 reliability:api-health      API health/readiness endpoint audit (in-CLI implementation).
   💤 reliability:api-latency     API latency + payload budget audit (in-CLI implementation).
      reliability:broken-links    Broken-link checks (Playwright wrapper).

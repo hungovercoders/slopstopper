@@ -9,7 +9,7 @@ how it moves.
 ## Why this lesson
 
 A check that cannot apply is noise, and noise is how gates get
-ignored. The nine browser checks assume HTML, a DOM and a public
+ignored. The ten browser checks assume HTML, a DOM and a public
 site; on an API they do not quietly no-op, they build, serve and
 audit nothing and go red, and on a library there is nothing to serve
 at all. A profile is a named preset for `workflows.disabled` that says
@@ -99,7 +99,7 @@ slopstopper profile list
   api
       An HTTP API: JSON/gRPC endpoints with no browser-rendered surface.
       …
-      disables 10 workflow(s):
+      disables 11 workflow(s):
         · ss-reliability-smoke-tests.yml
         · ss-reliability-e2e-check.yml
         …
@@ -107,7 +107,7 @@ slopstopper profile list
   library
       A library, CLI or package with no deployed surface of any kind.
       …
-      disables 17 workflow(s):
+      disables 18 workflow(s):
 ```
 
 ### 4. Switch the repo to the API profile
@@ -125,9 +125,10 @@ slopstopper profile show
   Profile: api  (from .slopstopper.yml)
       An HTTP API: JSON/gRPC endpoints with no browser-rendered surface.
 
-  Disabled workflows (10):
+  Disabled workflows (11):
     · ss-hygiene-privacy-check.yml               (profile)
     · ss-reliability-accessibility-check.yml     (profile)
+    · ss-reliability-agent-markdown-check.yml    (profile)
     · ss-reliability-broken-links-check.yml      (profile)
     · ss-reliability-core-web-vitals.yml         (profile)
     · ss-reliability-e2e-check.yml               (profile)
@@ -139,7 +140,7 @@ slopstopper profile show
 ```
 
 The four API checks are back, because the `api` profile keeps them,
-and the nine browser checks and the privacy statement check (a page
+and the ten browser checks and the privacy statement check (a page
 nobody serves) are gone from the resolved set. The files are still on
 disk until the installer runs again, which is what `install.sh` does on
 a refresh:
@@ -151,12 +152,12 @@ ls .github/workflows | wc -l
 ```
 
 ```
-ℹ️  profile 'api': 10 workflow(s) not installed for this repo shape (10 removed from a previous install)
+ℹ️  profile 'api': 11 workflow(s) not installed for this repo shape (11 removed from a previous install)
 22
 ```
 
-Ten removed, four API ones added: twenty-two workflows where lesson 1
-had twenty-eight. The deploy trigger stops dispatching the nine too;
+Eleven removed, four API ones added: twenty-two workflows where lesson 1
+had twenty-nine. The deploy trigger stops dispatching the ten too;
 `slopstopper profile disabled` prints the resolved set one per line,
 which is what both of them read.
 
@@ -251,8 +252,8 @@ slopstopper profile expand library | wc -l
 slopstopper profile expand library | grep hygiene
 ```
 
-Sixteen: the nine browser checks, the privacy statement, DAST, CSP
-exceptions and the four API checks. Three are hygiene checks: CSP
+Eighteen: the ten browser checks, the privacy statement, DAST, the HTTPS
+redirect check, CSP exceptions and the four API checks. Three are hygiene checks: CSP
 exceptions and the privacy statement, which read headers and a page
 nothing serves, and `ss-hygiene-openapi-check.yml`, because drift means
 the spec against the live API it documents. What remains for a library
@@ -276,7 +277,7 @@ serves.
 
 **Length.** 7 to 9 minutes.
 
-**Cold open (0:00).** An API repo's pull request: nine red browser
+**Cold open (0:00).** An API repo's pull request: ten red browser
 checks, every one of them auditing nothing.
 
 **Talking points.**
@@ -285,8 +286,8 @@ checks, every one of them auditing nothing.
    ignored; a profile only subtracts.
 2. `show`, `detect`, `list`: what this repo resolves to and why each
    line is off.
-3. Switch to `api`; ten gone, four back; the installer deleting the
-   ten; what it and the deploy trigger read.
+3. Switch to `api`; eleven gone, four back; the installer deleting the
+   eleven; what it and the deploy trigger read.
 4. The escape hatch; the one-line arithmetic.
 5. The pin in `mise.toml`; per directory; moved by one command.
 

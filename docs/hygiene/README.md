@@ -38,7 +38,7 @@ hygiene:
     max_ccn: 10   # McCabe's classic "review" bound
 ```
 
-The gate measures production code. Test files by the common conventions (`tests/`, `test/`, `__tests__/`, `spec/`, `*_test.go`, `test_*.py`, `*.test.*`, `*.spec.*`, `*_spec.rb`, `*Test.java` …) and everything `.gitignore` ignores (build output such as `dist/`) are skipped, so a local run after a build sees what CI sees. Committed generated or vendored code goes in `hygiene.complexity.exclude` (globs, added to the built-in set).
+The gate measures production code. Test files by the common conventions (`tests/`, `test/`, `__tests__/`, `spec/`, `*_test.go`, `test_*.py`, `*.test.*`, `*.spec.*`, `*_spec.rb`, `*Test.java` …) and everything `.gitignore` ignores (build output such as `dist/`) are skipped, so a local run after a build sees what CI sees. Committed generated or vendored code goes in `hygiene.complexity.exclude` (globs, added to the built-in set). The report lists every pattern in effect under "Not analysed". If Lizard does not finish, the check exits 2 (could not run) with what Lizard printed, never a pass.
 
 When a function trips the ceiling and is genuinely well-factored (e.g. a flat dispatch or validation table), prefer raising `max_ccn` with a note over contorting the code, but treat that as a deliberate, documented decision rather than a way to silence noise.
 
@@ -90,7 +90,7 @@ task ss:hygiene:docs-structure
 ```
 
 ### Documentation Accuracy
-Scans markdown for stale or broken references: internal markdown links that don't resolve, `task <name>` references to non-existent Taskfile tasks, workflow filename references that don't match `.github/workflows/`, and stale source-file references. A backtick-quoted file resolves at the repo root, next to the doc, or anywhere in the repo by name or path suffix (for example `pack.json` or `demos/render.sh`), counting files `git ls-files` lists, so prose can name files the way people say them. A path a doc names on purpose although no checkout holds it (a file written at run time, a generated file that is gitignored) goes in `hygiene.docs_accuracy.ignore_refs`. Scans all of `docs/` plus the repo-root entry files (`README.md`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`) so drift in the most-loaded files is caught too.
+Scans markdown for stale or broken references: internal markdown links that don't resolve (inline or reference-style, a `/`-rooted one read from the repo root; a relative link to a GitHub web page such as `../../issues` is not a file, and a link inside a fenced code block is an example), `task <name>` references to non-existent Taskfile tasks (those of the Taskfiles it `includes` count), workflow references that don't match `.github/workflows/` (a path, or a backtick-quoted `ss-*.yml` name), and stale source-file references. A backtick-quoted file resolves at the repo root, next to the doc, or anywhere in the repo by name or path suffix (for example `pack.json` or `demos/render.sh`), counting files `git ls-files` lists, so prose can name files the way people say them. A path `.gitignore` ignores (a report, a build output) is never reported, nor one named as an example in its own sentence ("e.g.", "such as", a list under "Examples:"). Any other path a doc names on purpose although no checkout holds it goes in `hygiene.docs_accuracy.ignore_refs`. Scans all of `docs/` plus the repo-root entry files (`README.md`, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`) so drift in the most-loaded files is caught too.
 
 Runs **weekly on a schedule** (Monday 06:47 UTC), on PRs/pushes that change docs or project structure, and can be triggered manually. When issues are found, a GitHub issue is automatically created or updated.
 
@@ -104,8 +104,8 @@ By default it reads `docs/**/*.md` and the four root entry files. `hygiene.docs_
 
 Enforces the AGENTS.md-first entry files declared in [`docs/README.md`](../README.md#the-model). `AGENTS.md` is loaded into every agent conversation (it is prompt-cached, so inlining what most tasks need is cheap, while every routing hop costs a tool turn), but instruction-following degrades as rules pile up, so it stays under **~2,000 estimated tokens** (chars/4; roughly 40–60 rules) and routes the overflow. The check enforces:
 
-- **Token budgets.** `AGENTS.md` ≤ `hygiene.entry_files.max_tokens` (2000), `README.md` ≤ `readme_max_tokens` (600, pipeline badges excluded), the map ≤ `map_max_tokens` (1000)
-- **`CLAUDE.md` is exactly `@AGENTS.md`.** With one agent entry point there is nothing to drift (`require_claude_include`)
+- **Token budgets.** `AGENTS.md` ≤ `hygiene.entry_files.max_tokens` (2000), `README.md` ≤ `readme_max_tokens` (600, pipeline badges excluded), the map ≤ `map_max_tokens` (1000). A file `AGENTS.md` pulls in with an `@path` line loads on every task too, so its tokens count toward the budget and the report lists it
+- **`CLAUDE.md` is exactly `@AGENTS.md`.** With one agent entry point there is nothing to drift (`require_claude_include`; with it off the file is optional)
 - **Every `.md` link in `AGENTS.md` is an explicit route** that gives the trigger, then "read", then the file (`require_explicit_routes`). One of them reaches the map, which `README.md` also links (`require_map_pointer`)
 - **The map exists** at `hygiene.entry_files.map_path` (`docs/README.md`)
 
@@ -162,10 +162,12 @@ with no evidence it skips. **Fails unless:**
   and every name in `privacy.hosts`
 - when wrangler turns Workers Logs on, it mentions logs
 - every third-party origin a fetch directive in `headers.source` allows
-  (the same parse as the CSP exceptions check) is named: its hostname, or
-  any label of it that identifies a service (`cdnjs` or `Cloudflare` for
-  `cdnjs.cloudflare.com`, `GitHub` for `api.github.com`, `Google` for
-  `fonts.gstatic.com`). This is what turns boilerplate into a true
+  (the same parse as the CSP exceptions check) is named: its hostname,
+  the name its domain is registered under (`GitHub` for `api.github.com`,
+  `Sentry` for `browser.sentry-cdn.com`) or the operator a built-in alias
+  names (`Google` for `fonts.gstatic.com`, `cdnjs` for
+  `cdnjs.cloudflare.com`). A subdomain is never enough: "your browser"
+  does not name `browser.sentry-cdn.com`. This is what turns boilerplate into a true
   statement, and why a new embed is a change to the page in the same PR
 - it carries a real date, ISO or long form, so a stale statement shows its
   age
@@ -228,11 +230,14 @@ The committed-vs-served comparison is the headline: it compares operation sets
 `servers` block is not drift. The comparison needs no probing and no guessing,
 and it raises no false positives.
 
-Paths taking parameters (`/users/{id}`) are counted but never probed: a 404 from
-one could mean "route missing" or merely "no such record", and reporting both as
-failures would train people to ignore the check. A 405 proves the route exists
-and passes; only `GET` is sent. Detecting *undocumented* routes is out of scope
-because it needs framework-specific route introspection.
+A path is probed with `GET` where it declares `get`, with `HEAD` where it
+declares only `head`, and is otherwise listed as not probed: a POST-only route
+asked with `GET` answers 404 from Express, Fastify and Hono, which would read as
+gone. Probes go under `api.base_path`, else under the path of the spec's
+`servers[0].url` (Swagger 2: `basePath`); a URL already ending in it is left
+alone. Paths taking parameters (`/users/{id}`) are counted but never probed: a
+404 from one could mean "route missing" or merely "no such record". Detecting
+*undocumented* routes needs framework-specific introspection: out of scope.
 
 **JSON specs only.** `slopstopper-cli` ships no YAML parser (its only
 third-party dependency is `lizard`, for `hygiene:complexity`). A YAML spec is a graceful skip with that guidance rather
@@ -241,6 +246,7 @@ than a failure, since most frameworks serve the JSON form at `/openapi.json`.
 ```yaml
 # .slopstopper.yml
 api:
+  base_path: ''           # prefix the API is served under, e.g. /api/v1
   openapi:
     spec:                 # URL or repo-relative JSON file; shared with security:dast
     served_spec:          # URL the live API publishes its spec at
@@ -248,8 +254,8 @@ api:
     ignore_paths: []      # globs excluded from probing and comparison
 ```
 
-With `api.openapi.spec` unset the check exits 0 with a note, because an
-unconfigured check is not a failing check.
+With `api.openapi.spec` unset the check exits 0 with a note. When no probed
+path answers at all it exits 2 (`DID NOT RUN`): an API that is not up is not drift.
 
 ```bash
 task ss:hygiene:openapi -- https://api.example.com

@@ -8,11 +8,11 @@
 No VHS, ttyd or ffmpeg: the script runs the commands below with the
 interpreter it was started from, captures what they print, and draws
 each line into a terminal window as SVG text. An animation shows the
-screens one after another and loops; `prefers-reduced-motion` gets the
-last screen, still. The result is a few kilobytes, same-origin (so the
-site's CSP needs nothing), and diffable in a PR. It is drawn twice, in
-the light theme's code-block colours and the dark theme's, and the home
-page shows whichever matches the theme in use.
+screens one after another, plays once, and stops on the finished output;
+`prefers-reduced-motion` gets the last screen, still. The result is a few
+kilobytes, same-origin (so the site's CSP needs nothing), and diffable in
+a PR. It is drawn twice, in the light theme's code-block colours and the
+dark theme's, and the home page shows whichever matches the theme in use.
 
 Run it from the repository root: the hygiene check reads this repo's
 entry files, so the picture shows slopstopper checking slopstopper.
@@ -53,7 +53,8 @@ BOTTOM = 22.0
 COLS = 112                    # the terminal's width; longer lines wrap
 
 # Timing, in seconds. Each screen types its command, shows its output,
-# holds, then the next screen takes over; the whole thing loops.
+# holds, then the next screen takes over; the last screen stays on its
+# finished output.
 TYPE_PER_CHAR = 0.045
 LINE_STAGGER = 0.03
 HOLD = 5.0
@@ -132,20 +133,21 @@ def text_el(row: int, text: str, fill: str, x: float = PAD_X, extra: str = "") -
 
 
 def _timeline(screens: list[tuple[str, list[tuple[str, str]]]]) -> tuple[list[tuple[float, float, float]], float]:
-    """Each screen's slot on the loop (start, typing time, end) and the
-    loop's length: type the command, reveal the output a line at a time,
+    """Each screen's slot on the timeline (start, typing time, end) and the
+    total length: type the command, reveal the output a line at a time,
     hold, then hand over."""
     slots, t = [], 0.0
-    for command, rows in screens:
+    for index, (command, rows) in enumerate(screens):
         typing = len(command) * TYPE_PER_CHAR
         reveal = (len(rows) - 1) * LINE_STAGGER
-        slots.append((t, typing, t + typing + reveal + HOLD))
-        t = slots[-1][2] + GAP
+        end = t + typing + reveal + HOLD
+        slots.append((t, typing, end))
+        t = end + (GAP if index < len(screens) - 1 else 0.0)
     return slots, t
 
 
 class _Clock:
-    """Turns seconds on the loop into keyframe percentages and emits the
+    """Turns seconds on the timeline into keyframe percentages and emits the
     show/hide rules each element needs."""
 
     def __init__(self, total: float) -> None:
@@ -163,7 +165,7 @@ class _Clock:
         else:
             frames += f",{self.pct(hide)}{{opacity:1}}{self.pct(hide + 0.001)},100%{{opacity:0}}"
         self.css.append(f"@keyframes {key}{{{frames}}}")
-        self.css.append(f".{key}{{animation:{key} {self.total:.2f}s linear infinite}}")
+        self.css.append(f".{key}{{animation:{key} {self.total:.2f}s linear 1 forwards}}")
 
 
 def _prompt_row(clock: _Clock, pal: Palette, name: str, row: int, text: str, start: float) -> list[str]:
@@ -190,16 +192,26 @@ def _cursor_row(pal: Palette, row: int, key: str) -> list[str]:
     ]
 
 
-def _screen(clock: _Clock, pal: Palette, index: int, rows: list[tuple[str, str]], slot: tuple[float, float, float]) -> str:
+def _screen(
+    clock: _Clock,
+    pal: Palette,
+    index: int,
+    rows: list[tuple[str, str]],
+    slot: tuple[float, float, float],
+    is_last: bool,
+) -> str:
     """One screen's group: visible for its slot, its rows revealed in turn."""
     start, typing, end = slot
     name = f"s{index}"
-    # The first screen is up from the start, so the loop opens on a prompt.
+    # The first screen is up from the start, so the animation opens on a prompt.
     if index == 0:
-        clock.css.append(f"@keyframes {name}{{0%,{clock.pct(end)}{{opacity:1}}{clock.pct(end + 0.001)},100%{{opacity:0}}}}")
-        clock.css.append(f".{name}{{animation:{name} {clock.total:.2f}s linear infinite}}")
+        if is_last:
+            clock.css.append(f".{name}{{opacity:1}}")
+        else:
+            clock.css.append(f"@keyframes {name}{{0%,{clock.pct(end)}{{opacity:1}}{clock.pct(end + 0.001)},100%{{opacity:0}}}}")
+            clock.css.append(f".{name}{{animation:{name} {clock.total:.2f}s linear 1 forwards}}")
     else:
-        clock.visible(name, start, end)
+        clock.visible(name, start, None if is_last else end)
     parts = [f'<g class="screen {name}">']
     for row, (kind, text) in enumerate(rows):
         if kind == "prompt":
@@ -240,7 +252,10 @@ def render(screens: list[tuple[str, list[tuple[str, str]]]], title: str, still: 
         ".typed{opacity:0}",
         f".cursor{{fill:{pal.accent}}}",
     ]
-    body = [_screen(clock, pal, index, rows, slot) for index, ((_, rows), slot) in enumerate(zip(screens, slots))]
+    body = [
+        _screen(clock, pal, index, rows, slot, is_last=(index == len(screens) - 1))
+        for index, ((_, rows), slot) in enumerate(zip(screens, slots))
+    ]
 
     # Reduced motion: no animation, the last screen in full.
     last = f"s{len(screens) - 1}"

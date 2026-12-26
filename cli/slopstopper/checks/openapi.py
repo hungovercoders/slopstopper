@@ -17,8 +17,17 @@ without introspecting the app's routes:
       positives.
 
   documented vs reachable
-      Every documented path that takes no parameters is probed. A 404 or
-      5xx means the spec describes a route that isn't there.
+      Every documented path that takes no parameters and declares `get`
+      (or only `head`) is probed with that method. A 404 or 5xx means the
+      spec describes a route that isn't there. The probe goes under the
+      prefix the API is served at: `api.base_path` when it is set, else
+      the path of the spec's own `servers[0].url` (OpenAPI 3) or
+      `basePath` (Swagger 2). A URL that already ends in that prefix is
+      not prefixed twice.
+
+A path that declares neither `get` nor `head` is listed and not probed:
+asking for a POST-only route with GET gets a 405 from some routers and a
+404 from others (Express, Fastify, Hono), and a 404 would read as "gone".
 
 Paths with parameters (`/users/{id}`) are counted and reported but not
 probed: a 404 from one may mean "route missing" or merely "no such id",
@@ -46,6 +55,7 @@ Stdlib-only (urllib + json). Writes
 Configuration (.slopstopper.yml, all optional):
 
     api:
+      base_path: ''     # prefix the API is served under, e.g. /api/v1
       openapi:
         spec:           # file or URL; security:dast reads it too
         served_spec:    # URL the live API serves its spec at
@@ -57,11 +67,13 @@ See .slopstopper.yml.example for the canonical schema.
 Exit codes:
   0: spec and API agree, or nothing configured / the spec is YAML
       (graceful skip)
-  1: drift detected, or the committed spec is not valid JSON / not an
+  1: drift detected (one documented path that did not answer while
+      others did counts), or the committed spec is not valid JSON / not an
       OpenAPI document (a verdict about the repo)
   2: the check could not run because the spec could not be loaded (file
-      missing, URL unreachable, refused or unsafe) or the target URL has
-      an unsafe scheme. DAST exits the same way for the same config
+      missing, URL unreachable, refused or unsafe), the target URL has an
+      unsafe scheme, or nothing answered on any probed path (a preview
+      that is not up yet). DAST exits the same way for the same config
 """
 
 from __future__ import annotations
@@ -70,6 +82,7 @@ import argparse
 import fnmatch
 import json
 import urllib.error
+import urllib.parse
 from pathlib import Path
 
 from slopstopper import config, output
@@ -102,20 +115,20 @@ META = {
 _LABEL = "OpenAPI check"
 
 
-def _fetch(url: str) -> tuple[int, str]:
-    """GET the URL. Returns (status, body). A 4xx/5xx is data, not an error."""
+def _fetch(url: str, method: str = "GET") -> tuple[int, str]:
+    """Request the URL. Returns (status, body). A 4xx/5xx is data, not an error."""
     try:
-        with _http.open_url(url, USER_AGENT, label=_LABEL) as resp:
+        with _http.open_url(url, USER_AGENT, method=method, label=_LABEL) as resp, _http.transport_errors():
             return resp.status, resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", errors="replace") if e.fp else ""
         return e.code, body
 
 
-def _probe_status(url: str) -> int | None:
+def _probe_status(url: str, method: str = "GET") -> int | None:
     """Status code for a probe, or None when the request never landed."""
     try:
-        status, _ = _fetch(url)
+        status, _ = _fetch(url, method)
         return status
     except (urllib.error.URLError, TimeoutError, ValueError):
         return None
@@ -217,7 +230,7 @@ def _compare_operations(committed: set[str], served: set[str], issues: list[str]
 
 
 def _parameterless_paths(document: dict, ignore_paths: list[str]) -> tuple[list[str], list[str]]:
-    """(probeable, skipped). A path with `{param}` can't be probed honestly."""
+    """(parameterless, skipped). A path with `{param}` can't be probed honestly."""
     probeable, skipped = [], []
     for path in (document.get("paths") or {}):
         path = str(path)
@@ -227,20 +240,71 @@ def _parameterless_paths(document: dict, ignore_paths: list[str]) -> tuple[list[
     return sorted(probeable), sorted(skipped)
 
 
-def _probe_paths(url: str, paths: list[str], issues: list[str]) -> list[dict]:
-    """GET each documented path; 404 and 5xx mean the spec is lying."""
+def _probe_method(document: dict, path: str) -> str | None:
+    """The method a path can be probed with: GET where it declares `get`,
+    HEAD where it declares only `head`, else None.
+
+    A POST-only route asked with GET answers 405 from routers that know
+    the path under another method, and 404 from Express, Fastify and Hono,
+    which would read as a route that is gone.
+    """
+    item = (document.get("paths") or {}).get(path)
+    if not isinstance(item, dict):
+        return None
+    return next((method.upper() for method in ("get", "head") if method in item), None)
+
+
+def _server_prefix(document: dict) -> tuple[str, str]:
+    """(prefix, where it came from) for the path the spec says it is served
+    under: Swagger 2's `basePath`, or the path of OpenAPI 3's first server
+    URL with its variables' defaults filled in. Empty when there is none."""
+    base = document.get("basePath")
+    if isinstance(base, str) and base.strip("/"):
+        return "/" + base.strip("/"), "the spec's `basePath`"
+    servers = document.get("servers")
+    if not (isinstance(servers, list) and servers and isinstance(servers[0], dict)):
+        return "", ""
+    url = str(servers[0].get("url") or "")
+    variables = servers[0].get("variables")
+    for name, variable in (variables.items() if isinstance(variables, dict) else ()):
+        default = variable.get("default") if isinstance(variable, dict) else None
+        if default is not None:
+            url = url.replace("{" + str(name) + "}", str(default))
+    if "{" in url:
+        return "", ""
+    path = urllib.parse.urlsplit(url).path.strip("/")
+    return ("/" + path, "the spec's `servers[0].url`") if path else ("", "")
+
+
+def _probe_prefix(url: str, document: dict, base_path: str) -> tuple[str, str]:
+    """(prefix, source) to put between the URL and each documented path.
+
+    `api.base_path` wins when it is set, since it is what the other API
+    checks probe under; otherwise the spec's own server path. A URL that
+    already ends in the prefix (`--url https://host/api/v1`) is left alone.
+    """
+    configured = "/" + base_path.strip("/") if base_path.strip("/") else ""
+    prefix, source = (configured, "`api.base_path`") if configured else _server_prefix(document)
+    if prefix and urllib.parse.urlsplit(url).path.rstrip("/").endswith(prefix):
+        return "", ""
+    return prefix, source
+
+
+def _probe_paths(url: str, paths: list[tuple[str, str]], issues: list[str], prefix: str = "") -> list[dict]:
+    """Request each documented (path, method); 404 and 5xx mean the spec is lying."""
     results = []
-    for path in paths:
-        target = f"{url.rstrip('/')}{path if path.startswith('/') else '/' + path}"
-        status = _probe_status(target)
+    for path, method in paths:
+        target = _http.join_url(url, prefix, path)
+        status = _probe_status(target, method)
         ok = status is not None and status != 404 and status < 500
+        shown = f"`{prefix}{path}`" if prefix else f"`{path}`"
         if status is None:
-            issues.append(f"`{path}` is documented but the request never landed")
+            issues.append(f"{shown} is documented but the request never landed")
         elif status == 404:
-            issues.append(f"`{path}` is documented but the API returns 404, so the route is gone")
+            issues.append(f"{shown} is documented but the API returns 404, so the route is gone")
         elif status >= 500:
-            issues.append(f"`{path}` is documented but the API returns HTTP {status}")
-        results.append({"path": path, "status": status, "ok": ok})
+            issues.append(f"{shown} is documented but the API returns HTTP {status}")
+        results.append({"path": path, "method": method, "url": target, "status": status, "ok": ok})
     return results
 
 
@@ -261,6 +325,36 @@ def _audit_served_spec(served_spec: str, committed: set[str], opts: dict, issues
     return _compare_operations(committed, served, issues)
 
 
+def _audit_reachability(
+    url: str, document: dict, opts: dict, probeable: list[str], issues: list[str], notes: list[str]
+) -> tuple[list[dict], list[str], str]:
+    """(probes, paths not probed, prefix). Probe each parameterless path
+    with a method it declares, under the prefix the API is served at."""
+    methods = [(path, _probe_method(document, path)) for path in probeable]
+    not_probed = [path for path, method in methods if method is None]
+    prefix, source = _probe_prefix(url, document, opts.get("base_path", ""))
+    if prefix:
+        notes.append(f"documented paths were probed under `{prefix}`, from {source}")
+    landed: list[str] = []
+    probes = _probe_paths(url, [(p, m) for p, m in methods if m], landed, prefix)
+    if probes and all(probe["status"] is None for probe in probes):
+        # Nothing answered at all: that says the API is not up at this URL,
+        # not that every documented route is gone.
+        notes.append(
+            f"nothing answered at {url} on any of the {len(probes)} documented path(s) probed, "
+            "so reachability was not judged"
+        )
+    else:
+        issues.extend(landed)
+    if not_probed:
+        notes.append(
+            f"{len(not_probed)} path(s) declare neither `get` nor `head` and were not probed "
+            f"({', '.join(f'`{p}`' for p in not_probed)}): a route asked with a method it does "
+            "not take answers 404 from some routers, which would read as a route that is gone"
+        )
+    return probes, not_probed, prefix
+
+
 def _audit(url: str | None, document: dict, opts: dict) -> dict:
     issues: list[str] = []
     notes: list[str] = []
@@ -279,8 +373,10 @@ def _audit(url: str | None, document: dict, opts: dict) -> dict:
         )
 
     probes: list[dict] = []
+    not_probed: list[str] = []
+    prefix = ""
     if opts["probe_paths"] and url and probeable:
-        probes = _probe_paths(url, probeable, issues)
+        probes, not_probed, prefix = _audit_reachability(url, document, opts, probeable, issues, notes)
     elif opts["probe_paths"] and not url:
         notes.append("no URL supplied, so documented paths were not probed for reachability")
 
@@ -291,13 +387,16 @@ def _audit(url: str | None, document: dict, opts: dict) -> dict:
             "tell those apart"
         )
 
+    unreachable = bool(probes) and all(probe["status"] is None for probe in probes)
     return {
         "url": url,
-        "status": "fail" if issues else "pass",
+        "status": "fail" if issues else "unreachable" if unreachable else "pass",
         "operation_count": len(committed),
         "drift": drift,
         "probes": probes,
+        "probe_prefix": prefix,
         "skipped_paths": skipped,
+        "not_probed_paths": not_probed,
         "issues": issues,
         "notes": notes,
     }
@@ -312,11 +411,12 @@ _render_skip = _report.render_skip
 def _render_probe_table(probes: list[dict]) -> list[str]:
     if not probes:
         return []
-    lines = ["<details><summary>Probed paths</summary>", "", "| Path | Status |", "|---|---|"]
+    lines = ["<details><summary>Probed paths</summary>", "", "| Path | Request | Status |", "|---|---|---|"]
     for probe in probes:
         icon = "✅" if probe["ok"] else "❌"
         status = probe["status"] if probe["status"] is not None else "unreachable"
-        lines.append(f"| `{probe['path']}` | {icon} {status} |")
+        request = f"`{probe.get('method', 'GET')} {probe.get('url', probe['path'])}`"
+        lines.append(f"| `{probe['path']}` | {request} | {icon} {status} |")
     lines.extend(["", "</details>", ""])
     return lines
 
@@ -327,7 +427,8 @@ def _build_markdown_report(result: dict) -> str:
         lines.extend(_render_skip(result["skip_reason"], result.get("skip_guidance", [])))
         return "\n".join(lines) + "\n"
 
-    lines.append(f"**Overall:** {'✅ PASS' if result['status'] == 'pass' else '❌ FAIL'}")
+    overall = {"pass": "✅ PASS", "unreachable": "⚠️ DID NOT RUN"}.get(result["status"], "❌ FAIL")
+    lines.append(f"**Overall:** {overall}")
     lines.append("")
     lines.append(f"**Operations declared:** {result['operation_count']}")
     lines.append("")
@@ -350,7 +451,8 @@ def _build_markdown_report(result: dict) -> str:
     )
     lines.append(
         "- **Documented path 404s** → the spec describes a route that no longer exists. "
-        "Use `api.openapi.ignore_paths` for routes that are deliberately undeployed."
+        "Use `api.openapi.ignore_paths` for routes that are deliberately undeployed. If every "
+        "path 404s, the API is served under a prefix the probe did not use: set `api.base_path`."
     )
     lines.append(
         "- See [docs/hygiene/README.md](../../../docs/hygiene/README.md) for the full contract."
@@ -364,7 +466,7 @@ def _write_reports(result: dict) -> None:
 
 
 def _print_result(result: dict) -> None:
-    icon = "✅" if result["status"] == "pass" else "❌"
+    icon = {"pass": "✅", "unreachable": "⚠️"}.get(result["status"], "❌")
     output._emit(f"  {icon} {result['operation_count']} operation(s) declared")
     for issue in result["issues"]:
         output._emit(f"      - {issue}")
@@ -396,10 +498,11 @@ def _parse_args(args: list[str] | None) -> argparse.Namespace:
 def _resolve_options(parsed: argparse.Namespace) -> dict:
     spec = parsed.spec or config.get("api.openapi.spec")
     return {
+        "base_path": str(config.get("api.base_path", "") or ""),
         "spec": str(spec).strip() if spec else "",
         "served_spec": parsed.served_spec or config.get("api.openapi.served_spec") or "",
         "probe_paths": not parsed.no_probe and config.get_bool("api.openapi.probe_paths", True),
-        "ignore_paths": list(parsed.ignore or config.get("api.openapi.ignore_paths", []) or []),
+        "ignore_paths": list(parsed.ignore or config.get_list("api.openapi.ignore_paths")),
     }
 
 
@@ -474,5 +577,8 @@ def run(args: list[str] | None = None) -> int:
     if result["status"] == "pass":
         output.success("The spec matches the API it documents.")
         return 0
+    if result["status"] == "unreachable":
+        output.error(f"Nothing answered at {url}, so the spec could not be compared with the API. The check could not run.")
+        return 2
     output.error("Drift detected. See .ss/reports/openapi/openapi-report.md for full details.")
     return 1

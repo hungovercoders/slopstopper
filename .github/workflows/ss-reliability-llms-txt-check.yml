@@ -46,7 +46,7 @@ jobs:
       (github.event_name != 'deployment_status' ||
        github.event.deployment_status.state == 'success') &&
       (github.event_name != 'push' || vars.SLOPSTOPPER_CHECKS_ON_DEPLOY != 'true')
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SLOPSTOPPER_RUNNER || 'ubuntu-latest' }}
     # A hung job is stopped here, not at GitHub's six-hour limit. Raise it
     # for a suite that needs longer with the repository variable
     # SLOPSTOPPER_TIMEOUT_MINUTES, which a refresh never touches.

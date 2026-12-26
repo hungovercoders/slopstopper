@@ -36,8 +36,8 @@ def reject_extra_args(check_name: str, args: list[str]) -> int:
     """
     output.error(
         f"{check_name} takes no arguments (got: {' '.join(args)}). "
-        "It is configured through .slopstopper.yml. See the check's docstring "
-        "or `slopstopper checks describe` for the keys it reads."
+        "It is configured through .slopstopper.yml. The check's page in the docs "
+        "lists the keys it reads."
     )
     return EXIT_MISCONFIGURED
 

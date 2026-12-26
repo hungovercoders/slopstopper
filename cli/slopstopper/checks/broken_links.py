@@ -78,10 +78,8 @@ META = {
 
 def _build_env(url: str, ci_mode: bool) -> dict[str, str]:
     env = _playwright.base_env(CHECK, url, ci_mode)
-    if "BROKEN_LINKS_PAGES" not in env:
-        pages = discovery.pages_csv("broken_links")
-        if pages is not None:
-            env["BROKEN_LINKS_PAGES"] = pages
+    if not env.get("BROKEN_LINKS_PAGES", "").strip():
+        _playwright.default_pages(env, "BROKEN_LINKS_PAGES", discovery.pages_csv("broken_links"))
     return env
 
 
