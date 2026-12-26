@@ -428,7 +428,7 @@ def _names_page(text: str, name: str) -> bool:
     return re.search(r"(?<!\w)" + r"\s+".join(words) + r"(?!\w)", text.lower()) is not None
 
 
-def _check_names(text: str, names: list[str], page: Path) -> list[dict]:
+def _check_names(text: str, names: list[str], page: Path | str) -> list[dict]:
     return [
         _issue("host", f"`{page}` does not name {name}", f"Say that {name} hosts the site and what it keeps (traffic statistics, request logs) in `{page}`.")
         for name in names
@@ -436,7 +436,7 @@ def _check_names(text: str, names: list[str], page: Path) -> list[dict]:
     ]
 
 
-def _check_origins(text: str, origins: set[str], page: Path) -> list[dict]:
+def _check_origins(text: str, origins: set[str], page: Path | str) -> list[dict]:
     low = text.lower()
     issues = []
     for origin in sorted(origins):
@@ -452,7 +452,7 @@ def _check_origins(text: str, origins: set[str], page: Path) -> list[dict]:
     return issues
 
 
-def _check_logs(text: str, logs_on: bool | None, host_config: Path, page: Path) -> list[dict]:
+def _check_logs(text: str, logs_on: bool | None, host_config: Path | str, page: Path | str) -> list[dict]:
     if logs_on is None:
         output.warn(f"{host_config} could not be parsed, so whether Workers Logs are on is unknown; the logs rule was not applied.")
         return []
@@ -465,7 +465,7 @@ def _check_logs(text: str, logs_on: bool | None, host_config: Path, page: Path) 
     return []
 
 
-def _check_date(text: str, page: Path) -> list[dict]:
+def _check_date(text: str, page: Path | str) -> list[dict]:
     if _has_date(text):
         return []
     return [_issue(
@@ -481,15 +481,16 @@ def _evaluate(root: Path, page: Path, host_config: tuple[Path, str] | None, rule
     names += [str(n) for n in config.get_list("privacy.hosts")]
     origins = _third_party_origins(rules)
     logs_on = _logs_enabled(host_config[0]) if host_config else False
-    rel = page.relative_to(root) if page.is_absolute() else page
+    rel = (page.relative_to(root) if page.is_absolute() else page).as_posix()
+    host_rel = host_config[0].relative_to(root).as_posix() if host_config else None
     issues = _check_names(text, names, rel)
-    issues += _check_logs(text, logs_on, host_config[0].relative_to(root) if host_config else Path("-"), rel)
+    issues += _check_logs(text, logs_on, host_rel or "-", rel)
     issues += _check_origins(text, origins, rel)
     issues += _check_date(text, rel)
     summary = {
-        "page": str(rel),
+        "page": rel,
         "host": host_config[1] if host_config else None,
-        "host_config": str(host_config[0].relative_to(root)) if host_config else None,
+        "host_config": host_rel,
         "logs_enabled": logs_on,
         "required_names": names,
         "third_party_origins": sorted(origins),
@@ -565,7 +566,7 @@ def _missing_page(root: Path, host_config: tuple[Path, str] | None, configured: 
         "set `privacy.page` to its repo path if it lives under another name. Or set `privacy.page: ''` with a comment saying why.",
     )]
     summary = {"page": None, "host": host_config[1] if host_config else None,
-               "host_config": str(host_config[0].relative_to(root)) if host_config else None,
+               "host_config": host_config[0].relative_to(root).as_posix() if host_config else None,
                "logs_enabled": False, "required_names": [], "third_party_origins": [], "url": None}
     _write_reports(issues, summary)
     _print_results(issues, summary)
