@@ -771,7 +771,7 @@ def _skill_contents(root: Path, skill: str) -> dict[str, bytes] | None:
             output.warn(f"{skill}: {Path(rel).relative_to(Path(suite.SKILLS_DIR) / skill)} is linked from SKILL.md but missing")
             return None
         out[Path(rel).relative_to(Path(suite.SKILLS_DIR) / skill).as_posix()] = path.read_bytes()
-    if not out["SKILL.md"].startswith(b"---\n"):
+    if not out["SKILL.md"].startswith((b"---\n", b"---\r\n")):
         output.warn(f"{skill}: SKILL.md does not look like a Claude Code skill (no frontmatter)")
         return None
     return out
