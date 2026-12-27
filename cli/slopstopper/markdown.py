@@ -514,7 +514,7 @@ def page_url(page: Path, root: Path, base_url: str | None) -> str | None:
         return None
     rel = page.relative_to(root).as_posix()
     base = base_url.rstrip("/") + "/"
-    return base if rel in ("index.html", "index.htm") else base + rel
+    return base if rel in ("index.html", "index.htm") else base + quote(rel)
 
 
 def pages(root: Path, exclude: list[str]) -> list[Path]:
