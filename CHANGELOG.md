@@ -4,6 +4,15 @@ All notable changes to **slopstopper-cli** are documented here. The format follo
 
 The release workflow (`.github/workflows/ss-release.yml`) reads the section matching the pushed tag and posts it as the GitHub Release notes. To cut a release: bump `version` in `cli/pyproject.toml` and `__version__` in `cli/slopstopper/__init__.py`, move the `## [Unreleased]` block down to a new `## [X.Y.Z] - YYYY-MM-DD`, push a `vX.Y.Z` tag.
 
+## [0.35.2](https://github.com/hungovercoders/slopstopper/compare/v0.35.1...v0.35.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* pin and verify what CI downloads, split the release job, and escape the dev server's 404 ([#726](https://github.com/hungovercoders/slopstopper/issues/726)-[#728](https://github.com/hungovercoders/slopstopper/issues/728)) ([#732](https://github.com/hungovercoders/slopstopper/issues/732)) ([e6610ae](https://github.com/hungovercoders/slopstopper/commit/e6610ae344ac0d230736d259891abe2f99e39cd6))
+* **privacy:** use forward slashes for report and diagnostic paths on Windows ([#717](https://github.com/hungovercoders/slopstopper/issues/717)) ([163c185](https://github.com/hungovercoders/slopstopper/commit/163c185ddf84f8d17af1a5c33096ebec1cd44069))
+* **profiles:** use forward slashes for matched evidence paths on Windows ([#718](https://github.com/hungovercoders/slopstopper/issues/718)) ([0f2f161](https://github.com/hungovercoders/slopstopper/commit/0f2f1617b2a34031a7016f9d83c321906af5faa6))
+
 ## [0.35.1](https://github.com/hungovercoders/slopstopper/compare/v0.35.0...v0.35.1) (2026-12-26)
 
 
